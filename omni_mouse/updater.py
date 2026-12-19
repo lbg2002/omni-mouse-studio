@@ -46,6 +46,8 @@ def get_latest_release() -> dict[str, Any]:
         "update_available": False,
         "has_deb": False,
         "deb_url": "",
+        "sha256": "",
+        "local_newer": False,
         "release_url": RELEASES_HOME,
         "release_notes": "",
         "error": "",
@@ -71,20 +73,27 @@ def get_latest_release() -> dict[str, Any]:
             raise ValueError("latest release is not stable")
         tag = metadata.get("tag_name", "")
         release = parse_version(tag)
+        tag = tag.strip()
         version = ".".join(map(str, release))
         response["latest_version"] = version
         response["update_available"] = release > parse_version(local)
-        response["release_url"] = f"{RELEASES_HOME}/tag/v{version}"
+        response["local_newer"] = release < parse_version(local)
+        response["release_url"] = f"{RELEASES_HOME}/tag/{tag}"
         notes = metadata.get("body", "")
         response["release_notes"] = str(notes)[:1200] if notes else ""
         expected_name = f"omni-mouse-studio_{version}_all.deb"
-        expected_path = f"/{REPOSITORY}/releases/download/v{version}/{expected_name}"
+        expected_path = f"/{REPOSITORY}/releases/download/{tag}/{expected_name}"
         for asset in metadata.get("assets", []):
             if not isinstance(asset, dict) or asset.get("name") != expected_name:
+                continue
+            if asset.get("state", "uploaded") != "uploaded" or asset.get("size") == 0:
                 continue
             download_url = asset.get("browser_download_url", "")
             # Never expose a third-party download URL supplied by a release asset.
             if download_url == "https://github.com" + expected_path:
+                digest = asset.get("digest")
+                if isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                    response["sha256"] = digest[7:]
                 response["has_deb"] = True
                 response["deb_url"] = download_url
                 break

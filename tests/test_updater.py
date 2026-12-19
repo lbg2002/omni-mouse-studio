@@ -49,6 +49,23 @@ class TestGitHubUpdateDiscovery(unittest.TestCase):
         self.assertTrue(out["deb_url"].endswith("omni-mouse-studio_1.2.7_all.deb"))
         self.assertEqual(opener.call_args.kwargs["timeout"], 8)
 
+    def test_unprefixed_tag_and_digest(self):
+        data = mock_release()
+        data["tag_name"] = "1.2.7"
+        asset = data["assets"][0]
+        asset["browser_download_url"] = asset["browser_download_url"].replace("/v1.", "/1.")
+        asset["digest"] = "sha256:" + "a" * 64
+        with mock.patch.object(updater.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
+            result = updater.get_latest_release()
+        self.assertTrue(result["has_deb"])
+        self.assertEqual(result["sha256"], "a" * 64)
+
+    def test_partial_upload_not_offered(self):
+        data = mock_release()
+        data["assets"][0]["state"] = "starter"
+        with mock.patch.object(updater.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
+            self.assertFalse(updater.get_latest_release()["has_deb"])
+
     def test_existing_version_or_older_not_offered(self):
         with mock.patch.object(updater, "current_version", return_value="1.2.9"), \
              mock.patch.object(updater.urllib.request, "urlopen",
@@ -126,6 +143,14 @@ class TestUpdateHTTPRoutes(unittest.TestCase):
                 json.dumps({"target": "https://attacker.invalid/evil.deb"}).encode())
         self.assertEqual(status, 400)
         self.assertFalse(value["ok"])
+        popen.assert_not_called()
+
+    def test_changed_release_requires_new_check(self):
+        release = {"ok": True, "update_available": True, "has_deb": True, "latest_version": "1.2.8"}
+        with mock.patch("omni_mouse.ui.server.get_latest_release", return_value=release), \
+             mock.patch("omni_mouse.ui.server.subprocess.Popen") as popen:
+            status, _ = self.request("POST", "/api/update/open", b'{"target":"deb","version":"1.2.7"}')
+        self.assertEqual(status, 400)
         popen.assert_not_called()
 
     def test_open_deb_requires_newer_verified_release(self):

@@ -641,9 +641,11 @@
               <pre id="about-release-notes-text"></pre>
             </div>
             <p class="panel-sub about-update-hint">
-              只在手动点击时联网查询；不会在后台自动下载或执行提权安装。
-              下载 .deb 后可在终端使用 <code id="about-install-command">sudo apt install ./omni-mouse-studio_版本_all.deb</code> 安装升级。
-              如原先通过源码安装，请先按仓库文档处理双安装来源问题。
+              当前目录 <code id="about-install-path" style="user-select:text;overflow-wrap:anywhere"></code>
+            </p>
+            <p id="about-upgrade-hint" class="panel-sub about-update-hint" hidden>
+              <span id="about-upgrade-text"></span>
+              <code id="about-install-command" style="display:block;user-select:all;overflow-wrap:anywhere"></code>
             </p>
           </div>
         </section>

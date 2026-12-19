@@ -90,6 +90,17 @@ MODEL_CAPABILITIES: dict[str, dict[str, Any]] = {
 }
 
 
+def installation_type(root: str) -> str:
+    if os.path.realpath(root) == "/usr/lib/omni-mouse-studio":
+        return "deb"
+    base = os.path.expanduser("~/git_soft/omni-mouse-studio")
+    current = os.path.join(base, "current")
+    if (os.path.islink(current) and os.path.isfile(os.path.join(base, "upgrade.sh"))
+            and os.path.realpath(root) == os.path.realpath(current)):
+        return "git_soft"
+    return "source"
+
+
 class StudioBackendState:
     """Thread-safe coordinator for multi-mouse hardware reads/writes and smart daemon IPC."""
 
@@ -875,7 +886,8 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
                 self._send_json({
                     "ok": True, "current_version": current_version(),
                     "release_url": RELEASES_HOME,
-                    "install_type": "deb" if PROJECT_ROOT == "/usr/lib/omni-mouse-studio" else "source",
+                    "install_type": installation_type(PROJECT_ROOT),
+                    "install_path": os.path.realpath(PROJECT_ROOT),
                 })
                 return
             if path == "/api/update/check":
@@ -985,6 +997,8 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
                         if not release["update_available"] or not release["has_deb"]:
                             self._send_json({"ok": False, "error": "No newer Debian package available"}, status=404)
                             return
+                        if payload.get("version") != release["latest_version"]:
+                            raise ValueError("发布版本已变化，请重新检查更新")
                         url = release["deb_url"]
                     subprocess.Popen(
                         ["xdg-open", url],

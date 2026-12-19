@@ -233,13 +233,16 @@
   }
 
   let UPDATE_CHECK_RESULT = null;
+  let installType = "source";
 
   async function initializeAboutPane() {
     try {
       const info = await apiGet("/api/update/info");
       document.getElementById("about-current-version").textContent = "v" + info.current_version;
       document.getElementById("about-install-type").textContent =
-        info.install_type === "deb" ? "Debian 软件包" : "源码安装";
+        ({deb: "Debian 软件包", git_soft: "用户目录 · git_soft"})[info.install_type] || "源码安装";
+      installType = info.install_type;
+      document.getElementById("about-install-path").textContent = info.install_path || "—";
     } catch (err) {
       document.getElementById("about-current-version").textContent = "读取失败";
       document.getElementById("about-update-status").textContent = "无法读取版本信息：" + String(err);
@@ -254,6 +257,8 @@
     btn.textContent = "检查中...";
     download.disabled = true;
     UPDATE_CHECK_RESULT = null;
+    document.getElementById("about-upgrade-hint").hidden = true;
+    document.getElementById("about-latest-version").textContent = "—";
     status.textContent = "正在连接 GitHub Releases...";
     document.getElementById("about-release-notes").hidden = true;
 
@@ -272,14 +277,31 @@
           : "发现新版本 v" + result.latest_version + "，但尚未发布 .deb 安装包。";
         download.disabled = !result.has_deb;
       } else {
-        status.textContent = "已是最新稳定版本，无需升级。";
+        status.textContent = result.local_newer ? "当前版本高于最新稳定版，无需降级。" : "已是最新稳定版本，无需升级。";
       }
       if (result.release_notes) {
         document.getElementById("about-release-notes-text").textContent = result.release_notes;
         document.getElementById("about-release-notes").hidden = false;
       }
-      document.getElementById("about-install-command").textContent =
-        "sudo apt install ./omni-mouse-studio_" + result.latest_version + "_all.deb";
+      if (result.update_available && result.has_deb) {
+        const file = "./omni-mouse-studio_" + result.latest_version + "_all.deb";
+        let hint = "请在源码目录更新。安装系统软件包不会替换当前副本。";
+        let command = "";
+        if (installType === "deb") {
+          hint = "下载后，在下载目录运行以下命令。";
+          command = "sudo apt install " + file;
+        } else if (installType === "git_soft") {
+          hint = "下载后，在下载目录运行以下命令更新用户目录，随后重新打开控制中心。";
+          if (result.sha256) {
+            command = "bash ~/git_soft/omni-mouse-studio/upgrade.sh " + file + " " + result.sha256;
+          } else {
+            hint = "GitHub 未提供完整校验值，请查看发布记录中的 .sha256 文件。";
+          }
+        }
+        document.getElementById("about-upgrade-text").textContent = hint;
+        document.getElementById("about-install-command").textContent = command;
+        document.getElementById("about-upgrade-hint").hidden = false;
+      }
     } catch (err) {
       status.textContent = "检查失败：" + String(err);
     } finally {
@@ -297,7 +319,7 @@
         UPDATE_CHECK_RESULT.update_available)) return;
     button.disabled = true;
     try {
-      const result = await apiPost("/api/update/open", { target });
+      const result = await apiPost("/api/update/open", { target, version: UPDATE_CHECK_RESULT?.latest_version });
       if (!result.ok) {
         status.textContent = "无法打开下载页面：" + (result.error || "未知错误");
       } else {

@@ -115,3 +115,9 @@ sudo apt install ./dist/omni-mouse-studio_1.2.6_all.deb
 - 如果安装 deb 后仍看到旧界面，可用 `type -a omni-mouse-studio` 和 `systemctl --user show -p FragmentPath omni-mouse-{daemon,tray}.service` 核对入口。旧的用户级桌面快捷方式、命令链接和服务文件可能优先于系统包。迁移前应备份这些入口，保留源码与 `~/.config/omni-mouse-studio`。
 
 在无鼠标环境下可以运行 `/usr/bin/python3 -m unittest discover -s tests -v`。独立运行 `node tests/preview.cjs` 检查两种模型的静止停帧、动画恢复、滚轮合帧和像素上限。该测试模拟绘图接口，实际帧率和功耗需在目标桌面测量。
+
+### 用户目录版的更新
+
+在「关于与更新」中点击「检查更新」。应用按 GitHub 最新稳定 Release 的标签比较版本，只提供本仓库对应的完整上传包。下载前会再次核对版本，发布内容改变后请重新检查。
+
+用户目录安装使用 `~/git_soft/omni-mouse-studio/current` 指向实际程序，根目录中的 `upgrade.sh` 来自 `packaging/upgrade-local.sh`。下载新版后，在下载目录执行应用显示的升级命令。脚本检查 GitHub 给出的 SHA-256、包名、架构和版本，仅提取应用目录，重启用户服务。原版本留在 versions 目录中。系统安装包和普通源码安装不使用这一流程。
