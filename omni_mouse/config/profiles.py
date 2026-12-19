@@ -234,7 +234,7 @@ class AppProfile:
     bindings: dict[str, ActionSpec] = field(default_factory=dict)
 
     def get_binding(self, slot_key: str) -> ActionSpec:
-        return self.bindings.get(slot_key, ActionSpec())
+        return self.bindings.get(slot_key) or ActionSpec()
 
     def matches(self, app_id: str, wm_class: str, title: str) -> bool:
         if not self.enabled or self.is_global:

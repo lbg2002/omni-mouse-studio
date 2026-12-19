@@ -347,7 +347,7 @@ def main() -> int:
 
     p_dpi = sub.add_parser("dpi", help="切换 CPI/DPI 档位或修改指定档位数值")
     p_dpi.add_argument("--stage", type=int, choices=[1, 2, 3, 4, 5], help="切换到第 1..5 档 (W1 为 1..4 档)")
-    p_dpi.add_argument("--value", type=int, help="修改当前档位数值 (M618XSD: 400..4000, W1: 400..4800)")
+    p_dpi.add_argument("--value", type=int, help="修改当前档位数值 (M618XSD: 400..4000, W1: 200..3000)")
     p_dpi.set_defaults(func=cmd_set_dpi)
 
     p_poll = sub.add_parser("poll", help="设置 M618XSD 板载回报率 (125 / 250 / 500 / 1000 Hz)")

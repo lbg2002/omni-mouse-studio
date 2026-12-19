@@ -10,6 +10,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from typing import Any
 
 import gi
@@ -45,6 +46,9 @@ class OmniMouseTrayApplet:
 
     def __init__(self) -> None:
         self._updating_checks = False
+        self._refreshing = False
+        self._refresh_again = False
+        self._reload_pending = False
         self.menu = Gtk.Menu()
 
         # Primary CTA: Open Full 3D Studio Mode
@@ -154,9 +158,34 @@ class OmniMouseTrayApplet:
         self.refresh_menu_state()
         return True
 
-    def refresh_menu_state(self) -> None:
-        cfg = load_config(CONFIG_PATH)
-        st = query_daemon("status")
+    def refresh_menu_state(self, reload_config: bool = False) -> None:
+        # Coalesce bursts of menu events. Only the GTK thread touches widgets.
+        self._reload_pending |= reload_config
+        if self._refreshing:
+            self._refresh_again = True
+            return
+        self._refreshing = True
+        command = "reload" if self._reload_pending else "status"
+        self._reload_pending = False
+
+        def read_state() -> None:
+            cfg = st = None
+            try:
+                cfg = load_config(CONFIG_PATH)
+                st = query_daemon(command)
+            finally:
+                GLib.idle_add(self._apply_menu_state, cfg, st)
+
+        threading.Thread(target=read_state, name="omni-menu", daemon=True).start()
+
+    def _apply_menu_state(self, cfg, st) -> None:
+        self._refreshing = False
+        if self._refresh_again:
+            self._refresh_again = False
+            self.refresh_menu_state()
+            return
+        if cfg is None:
+            return
 
         self._updating_checks = True
         try:
@@ -207,20 +236,17 @@ class OmniMouseTrayApplet:
         if self._updating_checks:
             return
         update_config(lambda cfg: setattr(cfg, "daemon_enabled", bool(widget.get_active())), CONFIG_PATH)
-        query_daemon("reload")
-        self.refresh_menu_state()
+        self.refresh_menu_state(reload_config=True)
 
     def _on_toggle_per_app(self, widget: Gtk.CheckMenuItem) -> None:
         if self._updating_checks:
             return
         update_config(lambda cfg: setattr(cfg, "per_app_enabled", bool(widget.get_active())), CONFIG_PATH)
-        query_daemon("reload")
-        self.refresh_menu_state()
+        self.refresh_menu_state(reload_config=True)
 
     def _on_set_model(self, _widget: Gtk.MenuItem, mkey: str) -> None:
         update_config(lambda cfg: setattr(cfg, "preferred_model", mkey), CONFIG_PATH)
-        query_daemon("reload")
-        GLib.timeout_add(300, lambda: (self.refresh_menu_state(), False)[1])
+        self.refresh_menu_state(reload_config=True)
 
     def _on_set_poll(self, _widget: Gtk.MenuItem, hz: int) -> None:
         subprocess.Popen(
@@ -231,6 +257,20 @@ class OmniMouseTrayApplet:
         )
 
     def _on_restart_daemon(self, *_args: Any) -> None:
+        self.item_restart_daemon.set_sensitive(False)
+        threading.Thread(target=self._restart_service, name="omni-restart", daemon=True).start()
+
+    def _restart_service(self) -> None:
+        try:
+            self._restart_or_launch()
+        finally:
+            GLib.idle_add(self._restart_finished)
+
+    def _restart_finished(self) -> None:
+        self.item_restart_daemon.set_sensitive(True)
+        GLib.timeout_add(500, self.refresh_menu_state)
+
+    def _restart_or_launch(self) -> None:
         res = subprocess.run(
             ["systemctl", "--user", "restart", "omni-mouse-daemon.service"],
             capture_output=True,
@@ -243,7 +283,6 @@ class OmniMouseTrayApplet:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-        GLib.timeout_add(500, lambda: (self.refresh_menu_state(), False)[1])
 
 
 def run_tray() -> int:

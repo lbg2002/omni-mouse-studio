@@ -1109,11 +1109,11 @@
   }
 
   class M618XSDViewer3D {
-    constructor(canvas, overlayEl, onHotspotClick) {
+    constructor(canvas, overlayEl, onHotspotClick, initialModel) {
       this.canvas = canvas;
       this.overlayEl = overlayEl;
       this.onHotspotClick = onHotspotClick;
-      this.modelKey = "delux_m618xsd";
+      this.modelKey = initialModel === "inphic_w1" ? initialModel : "delux_m618xsd";
 
       this.yaw = 0.78;
       this.pitch = 0.26;
@@ -1137,20 +1137,55 @@
         rgbSpeed: 3,
       };
 
-      this.gl = canvas.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: false });
-      if (!this.gl) return;
-      this.gl.getExtension("OES_element_index_uint");
+      this._active = true;
+      this._raf = null;
+      this._timer = null;
+      this._lastFrame = null;
+      this.liveLighting = false;
+      this.gl = canvas.getContext("webgl", { powerPreference: "low-power", antialias: true, alpha: true, premultipliedAlpha: false });
+      if (!this.gl || !this.gl.getExtension("OES_element_index_uint")) {
+        throw new Error("当前图形环境不支持 3D 预览");
+      }
 
       this._geomCache = {};
       this._initShaders();
       this._initBuffers();
       this._initTextures();
-      this._uploadModelGeometry("delux_m618xsd");
+      this._uploadModelGeometry(this.modelKey);
       this._initHotspots();
       this._bindEvents();
 
       this._startTime = performance.now();
-      this._raf = requestAnimationFrame(() => this._frame());
+      this.setCameraPreset("hero");
+      this.yaw = this.targetYaw;
+      this.pitch = this.targetPitch;
+      this.distance = this.targetDistance;
+      this._resize = new ResizeObserver(() => this._invalidate());
+      this._resize.observe(canvas);
+    }
+
+    setActive(active) {
+      if (active === this._active) return;
+      this._active = active;
+      this._lastFrame = null;
+      if (active) {
+        this._invalidate();
+      } else {
+        this.dragging = false;
+        cancelAnimationFrame(this._raf);
+        clearTimeout(this._timer);
+        this._raf = this._timer = null;
+      }
+    }
+
+    _invalidate() {
+      if (!this._active || this._raf !== null) return;
+      clearTimeout(this._timer);
+      this._timer = null;
+      this._raf = requestAnimationFrame((now) => {
+        this._raf = null;
+        if (this._active) this._frame(now);
+      });
     }
 
     _initShaders() {
@@ -1161,6 +1196,7 @@
       gl.attachShader(prog, vs);
       gl.attachShader(prog, fs);
       gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
       gl.useProgram(prog);
       this.prog = prog;
 
@@ -1349,7 +1385,7 @@
         this.hotspotDefs = [
           { id: "forward", zone: 13, title: "前进侧键 (Forward)", sub: "支持按住+滚轮虚拟侧轮", nav: "bindings" },
           { id: "backward", zone: 14, title: "后退侧键 (Backward)", sub: "按住四向滑动手势 / 宏", nav: "bindings" },
-          { id: "oled_dpi", zone: 16, title: "顶部 CPI 硬件切换键", sub: "4 档 800 - 4800 CPI", nav: "dpi" },
+          { id: "oled_dpi", zone: 16, title: "顶部 CPI 硬件切换键", sub: "4 档 200 – 3000 CPI", nav: "dpi" },
           { id: "main_wheel", zone: 17, title: "发光防滑主滚轮与中键", sub: "中键自定义 / 组合弦缩放", nav: "bindings" },
           { id: "honeycomb_rgb", zone: 3, title: "尾部 IN 信仰呼吸灯", sub: "8 种硬件呼吸/常亮/关闭", nav: "rgb" },
         ];
@@ -1370,8 +1406,8 @@
         el.type = "button";
         el.className = "hud-hotspot";
         el.innerHTML = `<span class="hs-dot"></span><span class="hs-body"><strong>${h.title}</strong><small>${h.sub}</small></span>`;
-        el.addEventListener("mouseenter", () => { this.hoverZone = h.zone; });
-        el.addEventListener("mouseleave", () => { this.hoverZone = 0; });
+        el.addEventListener("mouseenter", () => { this.hoverZone = h.zone; this._invalidate(); });
+        el.addEventListener("mouseleave", () => { this.hoverZone = 0; this._invalidate(); });
         el.addEventListener("click", (e) => {
           e.stopPropagation();
           if (this.onHotspotClick) this.onHotspotClick(h);
@@ -1402,7 +1438,7 @@
         this.lastY = e.clientY;
         c.setPointerCapture(e.pointerId);
         const autoBtn = document.getElementById("btn-3d-autorotate");
-        if (autoBtn) autoBtn.classList.remove("active");
+        if (autoBtn) { autoBtn.classList.remove("active"); autoBtn.setAttribute("aria-pressed", "false"); }
       });
       c.addEventListener("pointermove", (e) => {
         if (!this.dragging) return;
@@ -1410,22 +1446,26 @@
         const dy = e.clientY - this.lastY;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
+        this._invalidate();
         this.targetYaw -= dx * 0.009;
         this.targetPitch = clamp(this.targetPitch + dy * 0.007, -0.10, 1.42);
       });
       const stopDrag = () => { this.dragging = false; };
       c.addEventListener("pointerup", stopDrag);
       c.addEventListener("pointercancel", stopDrag);
+      c.addEventListener("lostpointercapture", stopDrag);
       c.addEventListener("wheel", (e) => {
         e.preventDefault();
+        this._invalidate();
         this.targetDistance = clamp(this.targetDistance + (e.deltaY > 0 ? 0.28 : -0.28), 2.8, 7.2);
       }, { passive: false });
     }
 
     setCameraPreset(preset) {
+      this._invalidate();
       this.autoRotate = false;
       const autoBtn = document.getElementById("btn-3d-autorotate");
-      if (autoBtn) autoBtn.classList.remove("active");
+      if (autoBtn) { autoBtn.classList.remove("active"); autoBtn.setAttribute("aria-pressed", "false"); }
       if (this.modelKey === "inphic_w1") {
         if (preset === "hero") {
           // Matches W1 Photo 3: Rear-Left-Top 3/4 Gaming Perspective showing IN logo, CPI, glowing wheel & left thumb wing!
@@ -1469,7 +1509,14 @@
       }
     }
 
+    toggleLighting() {
+      this.liveLighting = !this.liveLighting;
+      this._invalidate();
+      return this.liveLighting;
+    }
+
     toggleAutoRotate() {
+      this._invalidate();
       this.autoRotate = !this.autoRotate;
       return this.autoRotate;
     }
@@ -1488,31 +1535,44 @@
         this.state.battery = next.battery;
         needOled = true;
       }
-      if (next.rgbMode !== undefined) this.state.rgbMode = next.rgbMode;
-      if (next.rgbColor !== undefined) this.state.rgbColor = next.rgbColor;
-      if (next.rgbBright !== undefined) this.state.rgbBright = next.rgbBright;
-      if (next.rgbSpeed !== undefined) this.state.rgbSpeed = next.rgbSpeed;
+      let lightingChanged = false;
+      for (const key of ["rgbMode", "rgbBright", "rgbSpeed"]) {
+        if (next[key] !== undefined && next[key] !== this.state[key]) {
+          this.state[key] = next[key];
+          lightingChanged = true;
+        }
+      }
+      if (next.rgbColor && next.rgbColor.some((c, i) => c !== this.state.rgbColor[i])) {
+        this.state.rgbColor = next.rgbColor;
+        lightingChanged = true;
+      }
       if (needOled && this.modelKey === "delux_m618xsd") this._redrawOledTexture();
+      if (needOled || lightingChanged) this._invalidate();
     }
 
-    _frame() {
+    _frame(now) {
       const gl = this.gl;
       if (!gl) return;
-
-      const dpr = window.devicePixelRatio || 1;
-      const cw = Math.max(2, Math.floor(this.canvas.clientWidth * dpr));
-      const ch = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
+      const cssW = this.canvas.clientWidth;
+      const cssH = this.canvas.clientHeight;
+      if (!cssW || !cssH) return;
+      // Keep a bounded pixel budget on high-DPI and portrait displays.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1500000 / (cssW * cssH)));
+      const cw = Math.max(2, Math.floor(cssW * dpr));
+      const ch = Math.max(2, Math.floor(cssH * dpr));
       if (this.canvas.width !== cw || this.canvas.height !== ch) {
         this.canvas.width = cw;
         this.canvas.height = ch;
       }
 
-      if (this.autoRotate && !this.dragging) {
-        this.targetYaw += 0.0045;
-      }
-      this.yaw += (this.targetYaw - this.yaw) * 0.12;
-      this.pitch += (this.targetPitch - this.pitch) * 0.12;
-      this.distance += (this.targetDistance - this.distance) * 0.14;
+      const dt = this._lastFrame === null ? 16.67 : clamp(now - this._lastFrame, 1, 50);
+      this._lastFrame = now;
+      if (this.autoRotate && !this.dragging) this.targetYaw += 0.00027 * dt;
+      const ease = this.dragging ? 1 : 1 - Math.exp(-dt / 74);
+      const step = (a, b) => Math.abs(a - b) < 0.0005 ? b : a + (b - a) * ease;
+      this.yaw = step(this.yaw, this.targetYaw);
+      this.pitch = step(this.pitch, this.targetPitch);
+      this.distance = step(this.distance, this.targetDistance);
 
       const target = this.modelKey === "inphic_w1" ? [0.0, 0.22, -0.02] : [0.04, 0.54, 0.16];
       const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
@@ -1571,9 +1631,9 @@
 
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
 
-      const cssW = this.canvas.clientWidth;
-      const cssH = this.canvas.clientHeight;
-      if (cssW > 10 && cssH > 10) {
+      const viewKey = [cssW, cssH, this.yaw, this.pitch, this.distance, this.modelKey].join("/");
+      if (cssW > 10 && cssH > 10 && this._viewKey !== viewKey) {
+        this._viewKey = viewKey;
         const vis = [];
         for (const h of this.hotspotDefs) {
           const el = this.hotspotNodes[h.id];
@@ -1586,6 +1646,7 @@
           const facing = (nm[0] * vx + nm[1] * vy + nm[2] * vz) / vl;
           const scr = Mat4.project(vp, pt, cssW, cssH);
           if (!scr || facing < 0.08 || scr.x < 24 || scr.x > cssW - 155 || scr.y < 48 || scr.y > cssH - 56) {
+            el.tabIndex = -1;
             el.style.opacity = "0";
             el.style.pointerEvents = "none";
           } else {
@@ -1599,13 +1660,23 @@
           }
         }
         for (const v of vis) {
+          v.el.tabIndex = 0;
           v.el.style.transform = `translate3d(${Math.round(v.x)}px, ${Math.round(v.y)}px, 0)`;
           v.el.style.opacity = String(v.op);
           v.el.style.pointerEvents = "auto";
         }
       }
 
-      this._raf = requestAnimationFrame(() => this._frame());
+      if (this.autoRotate || this.yaw !== this.targetYaw || this.pitch !== this.targetPitch ||
+          this.distance !== this.targetDistance) {
+        this._invalidate();
+      } else {
+        this._lastFrame = null;
+        const animated = [2, 3, 4, 6, 8, 16, 17, 18, 19, 20, 21].includes(this.state.rgbMode);
+        if (this.liveLighting && animated && this.state.rgbBright > 0) {
+          this._timer = setTimeout(() => this._invalidate(), 50);
+        }
+      }
     }
   }
 

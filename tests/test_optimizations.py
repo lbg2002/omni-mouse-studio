@@ -117,7 +117,9 @@ class TestInputSafety(unittest.TestCase):
             self.assertEqual(calls, [[29, 15]] * 4)
         finally:
             daemon._action_stop.set()
+            daemon._action_queue.put_nowait(None)
             worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
             daemon._action_thread = None
 
     def test_device_detach_releases_forwarded_button(self):

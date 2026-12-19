@@ -180,10 +180,14 @@ class StudioBackendState:
             return str(st["device_model"])
         return "delux_m618xsd"
 
-    def _build_inphic_hw_dict(self, error: str = "") -> dict[str, Any]:
+    def _build_inphic_hw_dict(self, error: str = "", *, inodes=None, ev_nodes=None) -> dict[str, Any]:
         self._inphic_state = load_inphic_state()
-        inodes = list_inphic_w1_nodes()
-        ev_nodes = [n for n in list_supported_mouse_evdev() if n.model_key == "inphic_w1"]
+        if inodes is None:
+            inodes = list_inphic_w1_nodes()
+        if not inodes:
+            if ev_nodes is None:
+                ev_nodes = list_supported_mouse_evdev()
+            ev_nodes = [n for n in ev_nodes if n.model_key == "inphic_w1"]
         connected = bool(inodes or ev_nodes)
         node_str = inodes[0].path if inodes else (ev_nodes[0].path if ev_nodes else "")
         if not connected and not error:
@@ -216,12 +220,25 @@ class StudioBackendState:
             },
         }
 
-    def get_current_hardware_view(self) -> dict[str, Any]:
-        model = self.resolve_active_model()
-        if model == "inphic_w1":
-            return self._build_inphic_hw_dict()
+    def get_current_hardware_view(self, daemon: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One read-only discovery pass. Never open every input node if HID suffices."""
+        selection = self.selected_model
+        delux = [] if selection == "inphic_w1" else list_m618xsd_nodes()
+        if not delux and selection != "delux_m618xsd":
+            inodes = list_inphic_w1_nodes()
+            events = [] if inodes else list_supported_mouse_evdev()
+            if daemon is None and not (inodes or events) and selection == "auto":
+                daemon = query_daemon("status")
+            fallback = events[0].model_key if events else (daemon or {}).get("device_model")
+            if selection == "inphic_w1" or inodes or fallback == "inphic_w1":
+                with self.lock:
+                    return self._build_inphic_hw_dict(inodes=inodes, ev_nodes=events)
         out = dict(self._delux_cache)
-        out["model_selection"] = self.selected_model
+        out["model_selection"] = selection
+        if not delux:
+            out.update(connected=False, sleeping=False, node="", error="未检测到 M618XSD 接收器")
+        elif out["node"] != delux[0].path or not out["connected"]:
+            out.update(connected=True, sleeping=False, node=delux[0].path, error="已检测到接收器，请同步硬件状态")
         return out
 
     def select_device_model(self, model_sel: str) -> dict[str, Any]:
@@ -247,7 +264,7 @@ class StudioBackendState:
                             sess.write_lighting(self._inphic_state)
                     except Exception as exc:
                         err = str(exc)
-                return self._build_inphic_hw_dict(error=err)
+                return self._build_inphic_hw_dict(error=err, inodes=inodes)
 
         with self.lock:
             nodes = list_m618xsd_nodes()
@@ -779,11 +796,12 @@ class StudioBackendState:
 
     def full_state_payload(self) -> dict[str, Any]:
         cfg = load_config(CONFIG_PATH)
-        hw = self.get_current_hardware_view()
+        daemon = self.daemon_status()
+        hw = self.get_current_hardware_view(daemon)
         model = str(hw.get("model", "delux_m618xsd"))
         return {
             "hardware": hw,
-            "daemon": self.daemon_status(),
+            "daemon": daemon,
             "config": cfg.to_dict(),
             "meta": self._meta_for_model(model),
         }
@@ -872,7 +890,7 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
                 return
             if path == "/api/telemetry":
                 daemon_st = backend.daemon_status()
-                hw_view = backend.get_current_hardware_view()
+                hw_view = backend.get_current_hardware_view(daemon_st)
                 if hw_view.get("model") == "delux_m618xsd":
                     d_bat = daemon_st.get("battery") if isinstance(daemon_st, dict) else None
                     if isinstance(d_bat, dict) and isinstance(d_bat.get("percent"), int):

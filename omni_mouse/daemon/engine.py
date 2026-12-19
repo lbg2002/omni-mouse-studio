@@ -77,6 +77,7 @@ class ActiveGestureState:
     dy: float = 0.0
     triggered: bool = False
     started_at: float = field(default_factory=time.monotonic)
+    next_check: float = 0.0
 
 
 class SmartMouseDaemon:
@@ -104,7 +105,7 @@ class SmartMouseDaemon:
         self._virtual_retry_at = 0.0
         # Bounded action worker: never spawn one thread per macro or block the
         # evdev reader on 12-36ms key-combo/zoom sleeps.
-        self._action_queue: queue.Queue[tuple[ActionSpec, int | None, str]] = queue.Queue(maxsize=64)
+        self._action_queue: queue.Queue[tuple[ActionSpec, int | None, str] | None] = queue.Queue(maxsize=64)
         self._action_thread: threading.Thread | None = None
         self._action_stop = threading.Event()
         self._action_error: OSError | None = None
@@ -130,6 +131,8 @@ class SmartMouseDaemon:
         self._last_mouse_event_ts: float = 0.0
         self._focus_wake = threading.Event()
         self._ipc_sock: socket.socket | None = None
+        self._clients: dict[int, tuple[socket.socket, float, bytes]] = {}
+        self._picker: threading.Thread | None = None
 
     def _load_cached_battery(self) -> dict[str, Any] | None:
         try:
@@ -248,6 +251,9 @@ class SmartMouseDaemon:
         self._ipc_sock = sock
 
     def _close_ipc(self) -> None:
+        for conn, _, _ in self._clients.values():
+            conn.close()
+        self._clients.clear()
         if self._ipc_sock is not None:
             try:
                 self._ipc_sock.close()
@@ -267,21 +273,53 @@ class SmartMouseDaemon:
             conn, _ = self._ipc_sock.accept()
         except OSError:
             return
-        with conn:
-            conn.settimeout(0.2)
+        # Never wait for a GUI/CLI client on the physical pointer thread.
+        conn.setblocking(False)
+        self._clients[conn.fileno()] = (conn, time.monotonic() + 0.2, b"")
+
+    def _service_clients(self, ready: list[int], now: float) -> None:
+        for fd, (conn, deadline, data) in list(self._clients.items()):
+            if now >= deadline:
+                del self._clients[fd]
+                conn.close()
+                continue
+            if fd not in ready:
+                continue
             try:
-                raw = conn.recv(4096).decode("utf-8", errors="replace").strip()
-                req = json.loads(raw) if raw else {"cmd": "status"}
-            except Exception:
-                req = {"cmd": "status"}
-            cmd = req.get("cmd", "status")
+                chunk = conn.recv(4096 - len(data))
+            except BlockingIOError:
+                continue
+            except OSError:
+                chunk = b""
+            if not chunk:
+                del self._clients[fd]
+                conn.close()
+                continue
+            data += chunk
+            try:
+                req = json.loads(data)
+            except (ValueError, RecursionError):
+                self._clients[fd] = (conn, deadline, data)
+                continue
+            del self._clients[fd]
+            cmd = req.get("cmd", "status") if isinstance(req, dict) else "status"
+            if cmd == "pick_window" and not (self._picker and self._picker.is_alive()):
+                # D-Bus accessibility queries may take hundreds of milliseconds.
+                self._picker = threading.Thread(target=self._reply, args=(conn, cmd), daemon=True)
+                self._picker.start()
+            else:
+                self._reply(conn, "status" if cmd == "pick_window" else cmd)
+
+    def _reply(self, conn: socket.socket, cmd: str) -> None:
+        with conn:
             if cmd == "reload":
                 self.reload_if_changed(force=True)
             elif cmd == "stop":
                 self.running = False
 
             if cmd == "pick_window":
-                win, prof = self._refresh_focus_once(force=True)
+                win = ActiveWindowTracker().current_window(force=True)
+                prof = self.config.resolve_profile(win.app_id, win.wm_class, win.title)
             else:
                 win = self._last_window
                 prof = self._active_prof_cached
@@ -335,11 +373,11 @@ class SmartMouseDaemon:
 
     def _action_worker(self) -> None:
         while not self._action_stop.is_set():
+            item = self._action_queue.get()
             try:
-                spec, btn, label = self._action_queue.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            try:
+                if item is None or self._action_stop.is_set():
+                    return
+                spec, btn, label = item
                 self._execute_action_now(spec, btn, label)
             except OSError as exc:
                 # Main event loop releases EVIOCGRAB on its next wakeup.
@@ -363,9 +401,9 @@ class SmartMouseDaemon:
             return
         if spec.kind == "passthrough":
             if native_btn is not None:
-                self.virtual.emit_mouse([(EV_KEY, native_btn, 1)], sync=True)
-                time.sleep(0.012)
-                self.virtual.emit_mouse([(EV_KEY, native_btn, 0)], sync=True)
+                # A synthesized tap needs distinct SYN_REPORT frames, no sleep.
+                self._emit_forwarded_mouse([(EV_KEY, native_btn, 1)])
+                self._emit_forwarded_mouse([(EV_KEY, native_btn, 0)])
             return
         if spec.kind == "key_combo" and spec.combo:
             try:
@@ -445,8 +483,10 @@ class SmartMouseDaemon:
         if age > 2.2:
             self._gesture = None
             return
-        if age > 0.30 and self.reader is not None and not self.reader.is_button_physically_held(self._gesture.btn_code):
-            self._gesture = None
+        if age > 0.30 and self.reader is not None and now >= self._gesture.next_check:
+            self._gesture.next_check = now + 0.05
+            if not self.reader.is_button_physically_held(self._gesture.btn_code):
+                self._gesture = None
 
     def _emit_forwarded_mouse(self, events: list[tuple[int, int, int]]) -> None:
         """Track held native buttons so device detach cannot leave phantom clicks."""
@@ -469,13 +509,6 @@ class SmartMouseDaemon:
         scale = prof.pointer_scale
         if self._sniper_scale is not None:
             scale *= self._sniper_scale
-
-        # Check if thumbwheel is passthrough in current profile
-        thumb_up_spec = prof.get_binding("thumb_up")
-        thumb_down_spec = prof.get_binding("thumb_down")
-        thumb_is_passthrough = (
-            thumb_up_spec.kind == "passthrough" and thumb_down_spec.kind == "passthrough"
-        )
 
         for ev_type, code, value in events:
             if ev_type == EV_SYN:
@@ -543,7 +576,9 @@ class SmartMouseDaemon:
 
                 elif code in (REL_HWHEEL, REL_HWHEEL_HI_RES):
                     v = -value if prof.thumb_invert else value
-                    if thumb_is_passthrough:
+                    thumb_up_spec = prof.get_binding("thumb_up")
+                    thumb_down_spec = prof.get_binding("thumb_down")
+                    if thumb_up_spec.kind == thumb_down_spec.kind == "passthrough":
                         scaled = int(round(v * prof.thumb_speed))
                         if scaled == 0 and v != 0:
                             scaled = 1 if v > 0 else -1
@@ -812,9 +847,9 @@ class SmartMouseDaemon:
 
         pref = None if self.config.preferred_model == "auto" else self.config.preferred_model
         if self.reader is not None and pref and self.device_model and self.device_model != pref:
-            cand = find_supported_mouse_evdev(preferred_model=pref)
-            if cand is not None and cand.path != self.device_path:
-                self._release_reader()
+            # Explicit selection must also release the old device when the
+            # requested one is offline.
+            self._release_reader()
 
         if self.reader is None:
             node = find_supported_mouse_evdev(preferred_model=pref)
@@ -895,15 +930,19 @@ class SmartMouseDaemon:
                     self._validate_gesture_alive(now)
 
                 watch_fds: list[int] = []
-                if self._ipc_sock is not None:
+                watch_fds.extend(self._clients)
+                if self._ipc_sock is not None and len(self._clients) < 8:
                     watch_fds.append(self._ipc_sock.fileno())
                 if self.reader is not None and self.reader.fd is not None:
                     watch_fds.append(self.reader.fd)
                 if self._hidraw_fd is not None:
                     watch_fds.append(self._hidraw_fd)
 
-                # Sleep up to 4.0s when idle (0.00% CPU); poll 0.25s only while gesture state is active or awaiting device
-                sel_timeout = 0.25 if (self._gesture is not None or self.reader is None) else 4.0
+                # No quarter-second polling for a missing/disabled mouse.
+                sel_timeout = 0.25 if self._gesture else (2.0 if self.reader is None else 4.0)
+                if self._clients:
+                    deadline = min(client[1] for client in self._clients.values())
+                    sel_timeout = min(sel_timeout, max(0.0, deadline - time.monotonic()))
                 try:
                     ready, _, _ = select.select(watch_fds, [], [], sel_timeout)
                 except (OSError, ValueError) as exc:
@@ -915,9 +954,6 @@ class SmartMouseDaemon:
                     # Close stale descriptors instead of spinning at 100% CPU on POLLHUP/EBADF.
                     time.sleep(0.1)
                     continue
-                if self._ipc_sock is not None and self._ipc_sock.fileno() in ready:
-                    self._handle_ipc_client()
-
                 if self._hidraw_fd is not None and self._hidraw_fd in ready:
                     self._drain_passive_hidraw()
 
@@ -940,10 +976,19 @@ class SmartMouseDaemon:
                             self.virtual.close()
                             self._virtual_ready = False
                             self._virtual_retry_at = 0.0
+
+                if self._clients:
+                    self._service_clients(ready, time.monotonic())
+                if self._ipc_sock is not None and self._ipc_sock.fileno() in ready:
+                    self._handle_ipc_client()
         finally:
             self.running = False
             self._focus_wake.set()
             self._action_stop.set()
+            try:
+                self._action_queue.put_nowait(None)
+            except queue.Full:
+                pass  # A busy worker will see the stop event.
             if self._action_thread is not None:
                 self._action_thread.join(timeout=1.0)
                 self._action_thread = None
@@ -963,7 +1008,14 @@ def query_daemon(cmd: str = "status", ipc_path: str = IPC_SOCKET_PATH) -> dict[s
     try:
         sock.connect(ipc_path)
         sock.sendall(json.dumps({"cmd": cmd}).encode("utf-8"))
-        data = sock.recv(16384).decode("utf-8", errors="replace")
+        data = bytearray()
+        while len(data) < 262144:
+            chunk = sock.recv(16384)
+            if not chunk:
+                break
+            data.extend(chunk)
+            if data.endswith(b"\n"):
+                break
         return json.loads(data)
     except Exception:
         return None

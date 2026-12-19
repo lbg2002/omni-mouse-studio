@@ -32,12 +32,12 @@
     delux_m618xsd: [
       { src: "/assets/m618xsd_right.png", label: "原厂图 1 · 右侧主滚轮与 DELUX" },
       { src: "/assets/m618xsd_left.png", label: "原厂图 2 · 左侧拇指轮与前后侧键" },
-      { src: "/assets/m618xsd_top.png", label: "原厂图 3 · 顶部 OLED 俯视" },
+      { src: "/assets/m618xsd_top.png", label: "原厂图 3 · 俯视" },
     ],
     inphic_w1: [
       { src: "/assets/inphic_w1_angle.jpg", label: "实拍图 1 · 后上装甲与呼吸灯" },
-      { src: "/assets/inphic_w1_side.jpg", label: "实拍图 2 · 左侧双侧键与散热槽" },
-      { src: "/assets/inphic_w1_top.png", label: "实拍图 3 · 正顶 V 型装甲俯视" },
+      { src: "/assets/inphic_w1_side.jpg", label: "实拍图 2 · 左侧" },
+      { src: "/assets/inphic_w1_top.png", label: "实拍图 3 · 俯视" },
     ],
   };
 
@@ -81,20 +81,23 @@
       has_rgb_color: !isW1(),
       has_hw_combos: !isW1(),
       dpi_stages: isW1() ? 4 : 5,
-      dpi_min: 400,
-      dpi_max: isW1() ? 4800 : 4000,
-      dpi_step: isW1() ? 400 : 50,
+      dpi_min: isW1() ? 200 : 400,
+      dpi_max: isW1() ? 3000 : 4000,
+      dpi_step: isW1() ? 200 : 50,
     };
   }
 
-  async function apiGet(path) {
+  async function apiGet(path, signal) {
     const res = await fetch(path, {
+      signal,
       headers: { "X-Studio-Token": TOKEN },
     });
     return res.json();
   }
 
+  let revision = 0;
   async function apiPost(path, body) {
+    revision++;
     const res = await fetch(path, {
       method: "POST",
       headers: {
@@ -312,10 +315,17 @@
   function switchPane(paneId) {
     document.querySelectorAll("#left-nav .nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.pane === paneId);
+      btn.setAttribute("aria-current", btn.dataset.pane === paneId ? "page" : "false");
     });
     document.querySelectorAll(".view-pane").forEach((sec) => {
       sec.classList.toggle("active", sec.id === "pane-" + paneId);
     });
+    document.querySelector(".views-container").scrollTop = 0;
+    syncViewerActivity();
+  }
+
+  function syncViewerActivity() {
+    APP.viewer3d?.setActive(!document.hidden && !!document.querySelector("#pane-overview.active .mode-tab.active[data-vmode='3d']"));
   }
 
   function activeDpiValue(hw) {
@@ -344,7 +354,7 @@
       document.getElementById("sidebar-brand-mark").textContent = "W1";
       document.getElementById("sidebar-brand-title").textContent = "INPHIC W1";
       document.getElementById("sidebar-brand-sub").textContent = "OMNI MOUSE STUDIO";
-      document.getElementById("nav-sub-overview").textContent = "3D 装甲视图 · 有线光学状态";
+      document.getElementById("nav-sub-overview").textContent = "有线连接 · 设备预览";
       document.getElementById("nav-sub-bindings").textContent = "应用切换 · 侧键+滚轮 · 手势";
       document.getElementById("nav-title-dpi").textContent = "传感器 CPI 档位";
       document.getElementById("nav-sub-dpi").textContent = "4 档 CPI · 200–3000 调节";
@@ -353,17 +363,17 @@
       document.getElementById("nav-sub-onboard").textContent = "A704 芯片按键 · 断电记忆";
 
       document.getElementById("viewport-model-code").textContent =
-        "INPHIC W1 // ARMORED GAMING ERGONOMIC VIEWPORT";
-      document.getElementById("cam-lbl-hero").textContent = "后上主视与呼吸灯";
-      document.getElementById("cam-lbl-left").textContent = "左侧双侧键与散热槽";
-      document.getElementById("cam-lbl-top").textContent = "正顶 V 型装甲俯视";
-      document.getElementById("cam-lbl-front").textContent = "右前指托与主键视角";
+        "INPHIC W1";
+      document.getElementById("cam-lbl-hero").textContent = "主视图";
+      document.getElementById("cam-lbl-left").textContent = "左侧";
+      document.getElementById("cam-lbl-top").textContent = "俯视";
+      document.getElementById("cam-lbl-front").textContent = "右前";
     } else {
       document.title = "OMNI MOUSE STUDIO // DELUX M618XSD VERTICAL";
       document.getElementById("sidebar-brand-mark").textContent = "M618";
       document.getElementById("sidebar-brand-title").textContent = "DELUX M618XSD";
       document.getElementById("sidebar-brand-sub").textContent = "OMNI MOUSE STUDIO";
-      document.getElementById("nav-sub-overview").textContent = "3D 硬件视图 · 实时电量遥测";
+      document.getElementById("nav-sub-overview").textContent = "连接状态 · 电量";
       document.getElementById("nav-sub-bindings").textContent = "应用切换 · 侧滚轮 · 四向手势";
       document.getElementById("nav-title-dpi").textContent = "传感器与回报率";
       document.getElementById("nav-sub-dpi").textContent = "5 档 DPI · 1000Hz · 按键消抖";
@@ -372,11 +382,11 @@
       document.getElementById("nav-sub-onboard").textContent = "Flash 硬件直写 · 备份 · 监控";
 
       document.getElementById("viewport-model-code").textContent =
-        "M618XSD // 57-DEG VERTICAL ERGONOMIC VIEWPORT";
-      document.getElementById("cam-lbl-hero").textContent = "右侧主滚轮与蜂巢";
-      document.getElementById("cam-lbl-left").textContent = "左侧拇指轮与侧键";
-      document.getElementById("cam-lbl-top").textContent = "顶部 OLED 俯视";
-      document.getElementById("cam-lbl-front").textContent = "右前主键视角";
+        "DELUX M618XSD";
+      document.getElementById("cam-lbl-hero").textContent = "主视图";
+      document.getElementById("cam-lbl-left").textContent = "左侧";
+      document.getElementById("cam-lbl-top").textContent = "俯视";
+      document.getElementById("cam-lbl-front").textContent = "右前";
     }
 
     // Reset active 3D camera pill highlight to hero
@@ -427,13 +437,14 @@
       rgbMode: lt.mode !== undefined ? lt.mode : 8,
       rgbColor: rgbNorm,
       rgbBright: (lt.brightness !== undefined ? lt.brightness : 8) / 8.0,
-      rgbSpeed: lt.led_speed || 3,
+      rgbSpeed: lt.led_speed ?? 3,
     });
   }
 
   // =========================================================================
   // TOP TELEMETRY STRIP, SIDEBAR ROUTER & MODULE 01 OVERVIEW
   // =========================================================================
+  let lastLogs = null;
   function renderTelemetryAndOverview() {
     syncModelBrandingAndViewport();
 
@@ -469,9 +480,13 @@
     document.getElementById("hud-fw-text").textContent = hw.firmware || "--";
 
     // Daemon status
-    const daemonOk = !!(dm.ok && dm.grabbed);
+    const daemonOk = !!(dm.ok && dm.grabbed && (!dm.device_model || dm.device_model === hw.model));
     const dBtn = document.getElementById("btn-restart-daemon");
-    dBtn.textContent = daemonOk ? "守护进程运行中" : "启动守护进程";
+    dBtn.textContent = daemonOk ? "接管中" : !dm.ok ? "启动服务" :
+      dm.daemon_enabled === false ? "硬件直通" : dm.virtual_error ? "输入异常" : "等待设备";
+    dBtn.title = dm.virtual_error || (dm.ok ? "点击重启后台服务" : "启动后台服务");
+    dBtn.classList.toggle("primary", !dm.ok);
+    dBtn.classList.toggle("online", daemonOk);
     document.getElementById("sidebar-daemon-dot").classList.toggle("offline", !daemonOk);
 
     const winLabel = (dm.window && dm.window.label) || "桌面环境";
@@ -502,22 +517,22 @@
     const segs = document.querySelectorAll("#ov-bat-segments .bat-seg");
 
     if (w1) {
-      batTagEl.textContent = "USB WIRED ENGINE // 有线直连供电与实时输入接管";
+      batTagEl.textContent = "有线连接";
       batBigEl.innerHTML = connected ? `USB` : `--`;
       batBigEl.style.color = connected ? "var(--accent-emerald)" : "var(--text-muted)";
       batCardEl.style.borderLeftColor = connected ? "var(--accent-emerald)" : "var(--border-strong)";
       batStateEl.textContent = connected
-        ? `英菲克 W1 有线在线 · ${daemonOk ? "多功能手势已接管 (" + (dm.device_path || "") + ")" : "等待守护引擎接管"}`
+        ? `W1 · ${daemonOk ? "按键与手势已接管" : "软件增强未接管"}`
         : "未检测到英菲克 W1 USB 连接";
       segs.forEach((seg) => {
         seg.className = connected ? "bat-seg lit" : "bat-seg";
       });
       document.getElementById("ov-node-path").textContent = hw.error
         ? `提示: ${hw.error}`
-        : `配置通道: ${hw.node || "/dev/hidraw4"} · 主控 Instant A704`;
-      document.getElementById("ov-sleep-sub").textContent = "常供电零休眠 · 开机自动重放 CPI/灯效";
+        : `配置通道: ${hw.node || "—"} · 主控 Instant A704`;
+      document.getElementById("ov-sleep-sub").textContent = "USB 供电";
     } else {
-      batTagEl.textContent = "BATTERY TELEMETRY // 1000mAh 锂电池实时电量";
+      batTagEl.textContent = "剩余电量";
       if (hasBat) {
         batBigEl.innerHTML = `${batPct}<small>%</small>`;
         batStateEl.textContent = `${batObj.state_label || "电池供电中"}${
@@ -547,16 +562,16 @@
       });
 
       document.getElementById("ov-node-path").textContent = hw.sleeping
-        ? `节点: ${hw.node || "/dev/hidraw5"} · 无线休眠中 (移动鼠标自动唤醒)`
+        ? `节点: ${hw.node || "—"} · 无线休眠中`
         : hw.error
         ? `状态提示: ${hw.error}`
-        : `设备节点: ${hw.node || "/dev/hidraw5"} · 固件 ${hw.firmware || "--"}`;
+        : `设备节点: ${hw.node || "—"} · 固件 ${hw.firmware || "--"}`;
       document.getElementById("ov-sleep-sub").textContent = `浅眠 ${lt.light_sleep_minutes || 0.5}m / 深眠 ${
         lt.deep_sleep_minutes || 10
       }m`;
     }
 
-    // Overview 3 Hardware Metric Boxes
+    document.getElementById("ov-hz-label").textContent = w1 ? "连接方式" : "回报率";
     document.getElementById("ov-dpi-big").innerHTML = `${curDpi} <span>${unitStr}</span>`;
     document.getElementById("ov-dpi-stage").textContent = `第 ${(hw.dpi && hw.dpi.current_stage) || 1} 档 · 共 ${
       hwCaps().dpi_stages
@@ -564,14 +579,14 @@
 
     if (w1) {
       document.getElementById("ov-hz-big").innerHTML = `USB <span>直连</span>`;
-      document.getElementById("ov-hz-ms").textContent = `有线零延迟光学引擎`;
+      document.getElementById("ov-hz-ms").textContent = `有线光学传感器`;
       document.getElementById("ov-rgb-mode").textContent = lt.mode_label || "标准呼吸";
       document.getElementById("ov-rgb-sub").textContent = `滚轮 + IN 尾标同步灯效`;
     } else {
       document.getElementById("ov-hz-big").innerHTML = `${curHz} <span>Hz</span>`;
       document.getElementById("ov-hz-ms").textContent = `${(1000 / curHz).toFixed(1)} ms 传输周期`;
       document.getElementById("ov-rgb-mode").textContent = lt.mode_label || "流光溢彩";
-      document.getElementById("ov-rgb-sub").textContent = `亮度 ${lt.brightness || 8}/8 · 速度 ${lt.led_speed || 3}/5`;
+      document.getElementById("ov-rgb-sub").textContent = `亮度 ${lt.brightness ?? 8}/8 · 速度 ${lt.led_speed ?? 3}/5`;
     }
 
     // Overview Profile Routing Table
@@ -620,14 +635,19 @@
     // Module 05 Live Terminal Logs
     const pidBadge = document.getElementById("term-pid-badge");
     if (pidBadge) pidBadge.textContent = dm.pid ? `PID ${dm.pid} // ${daemonOk ? "GRABBED" : "STANDBY"}` : "OFFLINE";
+    renderLogs(dm);
+    sync3DModel();
+  }
+
+  function renderLogs(dm) {
     const logBox = document.getElementById("daemon-log-box");
-    if (logBox && Array.isArray(dm.logs)) {
+    if (logBox && Array.isArray(dm.logs) && lastLogs !== JSON.stringify(dm.logs)) {
+      lastLogs = JSON.stringify(dm.logs);
       logBox.innerHTML = dm.logs.length
         ? dm.logs.map((l) => `<div>${escapeHtml(l)}</div>`).join("")
         : "<div>守护进程已就绪，等待按键、滚轮或焦点切换事件...</div>";
     }
 
-    sync3DModel();
   }
 
   // =========================================================================
@@ -907,9 +927,9 @@
     if (!APP.hardware) return;
     const w1 = isW1();
     const caps = hwCaps();
-    const minDpi = caps.dpi_min || 400;
-    const maxDpi = caps.dpi_max || (w1 ? 4800 : 4000);
-    const stepDpi = caps.dpi_step || (w1 ? 400 : 50);
+    const minDpi = caps.dpi_min || (w1 ? 200 : 400);
+    const maxDpi = caps.dpi_max || (w1 ? 3000 : 4000);
+    const stepDpi = caps.dpi_step || (w1 ? 200 : 50);
 
     document.getElementById("dpi-panel-tag").textContent = w1
       ? "INSTANT A704 OPTICAL SENSOR // REPORT 0x07"
@@ -1086,8 +1106,8 @@
     document.getElementById("inp-rgb-color").value = rgbToHex(lt.rgb || [0, 229, 255]);
     document.getElementById("rng-rgb-bright").value = lt.brightness !== undefined ? lt.brightness : 8;
     document.getElementById("lbl-rgb-bright").textContent = `${lt.brightness !== undefined ? lt.brightness : 8} / 8`;
-    document.getElementById("rng-rgb-speed").value = lt.led_speed || 3;
-    document.getElementById("lbl-rgb-speed").textContent = `${lt.led_speed || 3} / 5`;
+    document.getElementById("rng-rgb-speed").value = lt.led_speed ?? 3;
+    document.getElementById("lbl-rgb-speed").textContent = `${lt.led_speed ?? 3} / 5`;
     document.getElementById("rng-light-sleep").value = lt.light_sleep_minutes || 0.5;
     document.getElementById("lbl-light-sleep").textContent = `${lt.light_sleep_minutes || 0.5} 分钟`;
     document.getElementById("rng-deep-sleep").value = lt.deep_sleep_minutes || 10;
@@ -1443,22 +1463,39 @@
 
     document.querySelectorAll(".metric-box[data-jump]").forEach((tile) => {
       tile.addEventListener("click", () => switchPane(tile.dataset.jump));
+      tile.tabIndex = 0;
+      tile.setAttribute("role", "button");
+      tile.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          tile.click();
+        }
+      });
     });
+
     document.getElementById("btn-goto-bindings").addEventListener("click", () => switchPane("bindings"));
 
     // Top-Bar Multi-Device Model Switcher
     document.getElementById("sel-device-model").addEventListener("change", async (e) => {
       const sel = e.target.value;
-      const res = await apiPost("/api/device/select", { model: sel });
-      if (res && res.ok) {
-        APP.hardware = res.hardware;
-        APP.daemon = res.daemon;
-        APP.config = res.config;
-        APP.meta = res.meta;
-        renderAll();
-        showToast(`已切换管理设备：${APP.hardware.model_name}`);
-      } else {
-        showToast("切换设备失败: " + ((res && res.error) || ""), true);
+      setBusy(true);
+      try {
+        const res = await apiPost("/api/device/select", { model: sel });
+        if (res && res.ok) {
+          APP.hardware = res.hardware;
+          APP.daemon = res.daemon;
+          APP.config = res.config;
+          APP.meta = res.meta;
+          renderAll();
+          showToast(`已切换管理设备：${APP.hardware.model_name}`);
+        } else {
+          throw new Error(res?.error || "设备无响应");
+        }
+      } catch (err) {
+        e.target.value = APP.hardware?.model_selection || "auto";
+        showToast("切换设备失败 · " + err.message, true);
+      } finally {
+        setBusy(false);
       }
     });
 
@@ -1471,8 +1508,16 @@
         document.getElementById("photo-stage-wrap").classList.toggle("active", !is3d);
         document.getElementById("cam-3d-controls").style.display = is3d ? "flex" : "none";
         document.getElementById("cam-photo-controls").style.display = is3d ? "none" : "flex";
-        document.getElementById("btn-3d-autorotate").style.display = is3d ? "inline-block" : "none";
+        document.getElementById("preview-actions").hidden = !is3d;
+        syncViewerActivity();
       });
+    });
+
+    document.getElementById("btn-live-light").addEventListener("click", (event) => {
+      if (!APP.viewer3d) return;
+      const enabled = APP.viewer3d.toggleLighting();
+      event.currentTarget.classList.toggle("active", enabled);
+      event.currentTarget.setAttribute("aria-pressed", String(enabled));
     });
 
     // 3D Camera Presets
@@ -1486,23 +1531,30 @@
       if (!APP.viewer3d) return;
       const on = APP.viewer3d.toggleAutoRotate();
       e.currentTarget.classList.toggle("active", on);
+      e.currentTarget.setAttribute("aria-pressed", String(on));
     });
 
     // Top Bar Hardware Sync & Daemon Control
     document.getElementById("btn-sync-hw").addEventListener("click", async () => {
-      showToast("正在同步鼠标硬件状态...");
-      const res = await apiPost("/api/hardware/refresh", {});
-      APP.hardware = res.hardware;
-      renderAll();
-      showToast(res.ok ? "硬件状态已同步" : "读取提示: " + (res.hardware.error || ""), !res.ok);
+      await refreshHardware(false);
     });
 
-    document.getElementById("btn-restart-daemon").addEventListener("click", async () => {
-      showToast("正在重启后台守护进程...");
-      const res = await apiPost("/api/daemon/control", { action: "restart" });
-      if (res.daemon) APP.daemon = res.daemon;
-      renderTelemetryAndOverview();
-      showToast("守护进程已就绪");
+    document.getElementById("btn-restart-daemon").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const res = await apiPost("/api/daemon/control", { action: APP.daemon?.ok ? "restart" : "start" });
+        if (!res.daemon) throw new Error(res.error || "服务无响应");
+        APP.daemon = res.daemon;
+        renderTelemetryAndOverview();
+        showToast(!res.daemon.ok ? "服务启动失败，请检查日志" :
+          res.daemon.grabbed ? "已接管鼠标" : res.daemon.virtual_error || "服务运行中，尚未接管鼠标",
+          !res.daemon.ok || !!res.daemon.virtual_error);
+      } catch (error) {
+        showToast(error.message, true);
+      } finally {
+        button.disabled = false;
+      }
     });
 
     // Per-App Master Switches
@@ -1934,80 +1986,168 @@
     renderOnboardPane();
   }
 
+  let busy = false;
+  let timer = null;
+  let pending = null;
+  let delay = 1100;
+
+  function setBusy(value) {
+    busy = value;
+    for (const id of ["btn-sync-hw", "sel-device-model"]) {
+      document.getElementById(id).disabled = value;
+    }
+    if (value) pending?.abort();
+  }
+
+  async function refreshHardware(fast) {
+    setBusy(true);
+    const button = document.getElementById("btn-sync-hw");
+    button.textContent = "同步中…";
+    try {
+      const old = APP.hardware;
+      const request = apiPost("/api/hardware/refresh", {fast});
+      const generation = revision;
+      const res = await request;
+      if (old !== APP.hardware || generation !== revision) return;
+      if (!res.hardware) throw new Error(res.error || "设备无响应");
+      if (old.model !== res.hardware.model) {
+        const full = await apiGet("/api/state");
+        if (generation !== revision) return;
+        Object.assign(APP, full);
+        renderAll();
+      } else if (!fast || old.model !== "inphic_w1") {
+        APP.hardware = res.hardware;
+        renderTelemetryAndOverview();
+        renderDpiAndPollingPane();
+        renderRgbPane();
+        renderOnboardPane();
+      }
+      if (!fast) showToast(res.ok ? "硬件状态已同步" : res.hardware.error, !res.ok);
+    } catch (error) {
+      showToast("同步失败 · " + error.message, true);
+    } finally {
+      button.textContent = "同步设备";
+      setBusy(false);
+    }
+  }
+
+  // Compare only visible fields. Uptime and high-rate input counters never
+  // invalidate the control tree. A log-only change does not rebuild profiles.
+  function displayKey(dm) {
+    return [dm.ok, dm.pid, dm.grabbed, dm.device_path, dm.device_model, dm.daemon_enabled,
+      dm.virtual_error, dm.window?.label, dm.active_profile?.id, dm.active_profile?.name];
+  }
+
+  function schedule(ms) {
+    clearTimeout(timer);
+    if (!document.hidden && !pending) timer = setTimeout(poll, ms);
+  }
+
+  async function poll() {
+    if (document.hidden || pending) return;
+    if (busy) return schedule(1100);
+    const generation = revision;
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const stale = () => generation !== revision || controller.signal.aborted || document.hidden;
+    try {
+      const tel = await apiGet("/api/telemetry", controller.signal);
+      if (stale() || !tel.ok) return;
+      const hw = tel.hardware;
+      const old = APP.hardware;
+      if (hw.model !== old.model) {
+        const full = await apiGet("/api/state", controller.signal);
+        if (stale()) return;
+        Object.assign(APP, full);
+        renderAll();
+        delay = 1100;
+        return;
+      }
+      const key = (h, d) => JSON.stringify([h.connected, h.sleeping, h.node, h.error, h.firmware,
+        h.battery, h.dpi?.current_stage, displayKey(d)]);
+      const changed = key(hw, tel.daemon) !== key(old, APP.daemon);
+      const logsChanged = JSON.stringify(tel.daemon.logs) !== lastLogs;
+      APP.daemon = tel.daemon;
+      if (changed) {
+        const woke = old.sleeping && hw.connected && !hw.sleeping;
+        for (const k of ["connected", "sleeping", "node", "error", "firmware", "battery"]) old[k] = hw[k];
+        if (hw.dpi && old.dpi && hw.dpi.current_stage !== old.dpi.current_stage) {
+          // The active hardware stage can change while a slider is being edited.
+          old.dpi.current_stage = hw.dpi.current_stage;
+          document.querySelectorAll("[data-activate-stage]").forEach((button) => {
+            const active = Number(button.dataset.activateStage) === hw.dpi.current_stage;
+            button.classList.toggle("primary", active);
+            button.closest(".dpi-col-card").classList.toggle("current", active);
+            button.textContent = active ? "当前档位" : "激活此档";
+          });
+        }
+        if (woke) {
+          old.lighting = hw.lighting || old.lighting;
+          old.polling = hw.polling || old.polling;
+          renderRgbPane();
+        }
+        renderTelemetryAndOverview();
+      } else if (logsChanged) {
+        renderLogs(APP.daemon);
+      }
+      delay = changed || logsChanged ? 1100 : Math.min(4000, delay * 1.5);
+    } catch (error) {
+      if (error.name !== "AbortError") delay = Math.min(8000, delay * 2);
+    } finally {
+      clearTimeout(timeout);
+      pending = null;
+      schedule(controller.signal.aborted && !document.hidden ? 1100 : delay);
+    }
+  }
+
+  function usePhotos() {
+    APP.viewer3d?.setActive(false);
+    APP.viewer3d = null;
+    const tab = document.querySelector('[data-vmode="3d"]');
+    tab.disabled = true;
+    tab.title = "当前图形环境无法使用 WebGL，已切换到实拍图";
+    document.querySelector('[data-vmode="photo"]').click();
+  }
+
   async function init() {
+    bindGlobalUI();
+    initializeAboutPane();
+    setBusy(true);
+    try {
+      const state = await apiGet("/api/state");
+      Object.assign(APP, state);
+    } catch (err) {
+      showToast("无法读取设备状态，请重新打开控制中心", true);
+      return;
+    }
+    setBusy(false);
+    renderAll();
     const canvas = document.getElementById("mouse3d-canvas");
     const overlay = document.getElementById("hotspot-overlay");
-    APP.viewer3d = new window.M618XSDViewer3D(canvas, overlay, (hotspot) => {
-      if (hotspot && hotspot.nav) {
-        switchPane(hotspot.nav);
+    canvas.addEventListener("webglcontextlost", usePhotos);
+    try {
+      APP.viewer3d = new window.M618XSDViewer3D(canvas, overlay, (hotspot) => {
+        if (hotspot?.nav) switchPane(hotspot.nav);
+      }, APP.hardware.model);
+      syncViewerActivity();
+      sync3DModel();
+    } catch (err) {
+      usePhotos();
+    }
+    document.addEventListener("visibilitychange", () => {
+      syncViewerActivity();
+      if (document.hidden) {
+        clearTimeout(timer);
+        pending?.abort();
+      } else {
+        delay = 1100;
+        schedule(0);
       }
     });
-
-    bindGlobalUI();
-    // Local metadata only. GitHub is contacted on manual "检查更新".
-    initializeAboutPane();
-
-    const state = await apiGet("/api/state");
-    APP.hardware = state.hardware;
-    APP.daemon = state.daemon;
-    APP.config = state.config;
-    APP.meta = state.meta;
-    renderAll();
-
-    apiPost("/api/hardware/refresh", { fast: true }).then((res) => {
-      if (res && res.hardware) {
-        APP.hardware = res.hardware;
-        renderAll();
-      }
-    });
-
-    // Live 1.1s active window focus, hotplug model switch & passive interrupt telemetry loop
-    setInterval(async () => {
-      try {
-        const tel = await apiGet("/api/telemetry");
-        if (tel && tel.ok) {
-          APP.daemon = tel.daemon;
-          if (tel.hardware) {
-            if (tel.hardware.model && APP.hardware && tel.hardware.model !== APP.hardware.model) {
-              const full = await apiGet("/api/state");
-              APP.hardware = full.hardware;
-              APP.daemon = full.daemon;
-              APP.config = full.config;
-              APP.meta = full.meta;
-              renderAll();
-              return;
-            }
-            const wasSleeping = !!APP.hardware.sleeping;
-            APP.hardware.connected = tel.hardware.connected;
-            APP.hardware.sleeping = tel.hardware.sleeping;
-            APP.hardware.node = tel.hardware.node || APP.hardware.node;
-            APP.hardware.error = tel.hardware.error || "";
-            if (tel.hardware.firmware && tel.hardware.firmware !== "--") {
-              APP.hardware.firmware = tel.hardware.firmware;
-            }
-            if (tel.hardware.battery && typeof tel.hardware.battery.percent === "number") {
-              APP.hardware.battery = tel.hardware.battery;
-            }
-            if (
-              tel.hardware.dpi &&
-              APP.hardware.dpi &&
-              tel.hardware.dpi.current_stage !== APP.hardware.dpi.current_stage
-            ) {
-              APP.hardware.dpi = tel.hardware.dpi;
-              renderDpiAndPollingPane();
-            }
-            if (wasSleeping && !tel.hardware.sleeping) {
-              APP.hardware.dpi = tel.hardware.dpi || APP.hardware.dpi;
-              APP.hardware.lighting = tel.hardware.lighting || APP.hardware.lighting;
-              APP.hardware.polling = tel.hardware.polling || APP.hardware.polling;
-              renderAll();
-              return;
-            }
-          }
-          renderTelemetryAndOverview();
-        }
-      } catch (_e) {}
-    }, 1100);
+    // W1 state is already loaded from the hardware mirror by /api/state.
+    if (!isW1()) await refreshHardware(true);
+    schedule(delay);
   }
 
   window.addEventListener("DOMContentLoaded", init);
