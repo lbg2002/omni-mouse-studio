@@ -62,7 +62,7 @@ systemctl --user enable --now omni-mouse-daemon.service omni-mouse-tray.service
 sudo apt install ./dist/omni-mouse-studio_1.2.6_all.deb
 ```
 
-**软件内更新：** 打开控制中心左侧 **「关于与更新」** → 点击 **「检查更新」**。检查到新版本后可打开浏览器下载对应 .deb，用系统 `apt install` 进行升级。更新检查仅按需触发，不会后台轮询或静默执行 sudo。
+**软件内更新：** 打开控制中心左侧 **「关于与更新」** → 点击 **「检查更新」**。发现可校验的新版后点击「立即更新」，应用自动下载并安装。系统包通过 Ubuntu 授权窗口请求管理员权限，应用不接收密码。更新完成后控制中心和鼠标服务会重启，请先保存设置。仅手动触发检查，不在后台轮询。
 
 ⚠️ **不要同时使用源码和 .deb 两种安装方式**：源码安装生成的 `~/.config/systemd/user/omni-mouse-*.service` 会覆盖 .deb 附带的系统级用户服务，迁移前请参考 [驻留与升级排查文档](docs/RESIDENCY-TROUBLESHOOTING.md)。
 
@@ -120,4 +120,4 @@ sudo apt install ./dist/omni-mouse-studio_1.2.6_all.deb
 
 在「关于与更新」中点击「检查更新」。应用按 GitHub 最新稳定 Release 的标签比较版本，只提供本仓库对应的完整上传包。下载前会再次核对版本，发布内容改变后请重新检查。
 
-用户目录安装使用 `~/git_soft/omni-mouse-studio/current` 指向实际程序，根目录中的 `upgrade.sh` 来自 `packaging/upgrade-local.sh`。下载新版后，在下载目录执行应用显示的升级命令。脚本检查 GitHub 给出的 SHA-256、包名、架构和版本，仅提取应用目录，重启用户服务。原版本留在 versions 目录中。系统安装包和普通源码安装不使用这一流程。
+用户目录安装使用 `~/git_soft/omni-mouse-studio/current` 指向实际程序，根目录中的 `upgrade.sh` 来自 `packaging/upgrade-local.sh`。点击「立即更新」后，应用核对 GitHub 提供的 SHA-256、包名、架构和版本，调用用户目录升级脚本切换程序和重启服务。无需管理员权限。旧版本保留在 versions 中，服务启动失败会尝试回退。普通源码目录不会自动覆盖。缺少有效校验值时仅保留手动下载。

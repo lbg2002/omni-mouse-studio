@@ -26,6 +26,7 @@ from ..config.profiles import (
     save_config,
     update_config,
 )
+from ..install_update import install_release
 from ..updater import RELEASES_HOME, current_version, get_latest_release
 from ..daemon.engine import query_daemon
 from ..daemon.linux_input import list_supported_mouse_evdev
@@ -826,6 +827,14 @@ class _ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServer, str]:
     """Start loopback HTTP server on 127.0.0.1:0 and return (server, entry_url)."""
 
+    updating = threading.Lock()
+    checked = None
+    progress_text = ""
+
+    def progress(message):
+        nonlocal progress_text
+        progress_text = message
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
@@ -863,6 +872,7 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
             self.wfile.write(data)
 
         def do_GET(self) -> None:  # noqa: N802
+            nonlocal checked
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             if path in ("/", "/index.html"):
@@ -892,7 +902,14 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
                 return
             if path == "/api/update/check":
                 # GitHub API is queried only on an explicit About-page click.
-                self._send_json(get_latest_release())
+                result = get_latest_release()
+                checked = None
+                if result.get("ok") and result.get("update_available") and result.get("has_deb") and result.get("sha256"):
+                    checked = (result["latest_version"], result["sha256"])
+                self._send_json(result)
+                return
+            if path == "/api/update/progress":
+                self._send_json({"message": progress_text})
                 return
             if path == "/api/state":
                 self._send_json(backend.full_state_payload())
@@ -982,6 +999,28 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
                     self._send_json({"ok": True, "daemon": st})
                 elif path == "/api/daemon/pick_window":
                     self._send_json(backend.pick_window_now())
+                elif path == "/api/update/install":
+                    pin = checked
+                    if self.headers.get("X-Studio-Token") != backend.token or not pin or payload != {"version": pin[0]}:
+                        self._send_json({"ok": False, "error": "请重新检查更新"}, status=403)
+                        return
+                    if not updating.acquire(blocking=False):
+                        self._send_json({"ok": False, "error": "正在更新"}, status=409)
+                        return
+                    kind = installation_type(PROJECT_ROOT)
+                    try:
+                        progress("正在核对 GitHub 发布信息…")
+                        install_release(kind, *pin, progress)
+                    except Exception:
+                        progress("")
+                        updating.release()
+                        raise
+                    progress("更新完成，正在重启控制中心…")
+                    try:
+                        self._send_json({"ok": True})
+                    finally:
+                        if hasattr(backend, "restart_after_update"):
+                            backend.restart_after_update(kind)
                 elif path == "/api/update/open":
                     # No user-provided URL is accepted: validate the published
                     # GitHub asset again before opening a browser download.
@@ -1014,6 +1053,7 @@ def start_studio_server(backend: StudioBackendState) -> tuple[_ThreadedHTTPServe
                 self._send_json({"ok": False, "error": str(exc)}, status=400)
 
     server = _ThreadedHTTPServer(("127.0.0.1", 0), Handler)
+    server.updating = updating
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

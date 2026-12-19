@@ -633,7 +633,8 @@
             </div>
             <div class="about-update-actions">
               <button type="button" class="hw-btn primary" id="btn-check-updates">检查更新</button>
-              <button type="button" class="hw-btn" id="btn-download-update" disabled>下载新版 .deb</button>
+              <button type="button" class="hw-btn primary" id="btn-install-update" hidden>立即更新</button>
+              <button type="button" class="hw-btn" id="btn-download-update" disabled>手动下载 .deb</button>
               <button type="button" class="hw-btn sm" id="btn-open-releases">查看发布记录</button>
             </div>
             <div class="about-release-notes" id="about-release-notes" hidden>
@@ -645,7 +646,7 @@
             </p>
             <p id="about-upgrade-hint" class="panel-sub about-update-hint" hidden>
               <span id="about-upgrade-text"></span>
-              <code id="about-install-command" style="display:block;user-select:all;overflow-wrap:anywhere"></code>
+
             </p>
           </div>
         </section>

@@ -145,6 +145,21 @@ class TestUpdateHTTPRoutes(unittest.TestCase):
         self.assertFalse(value["ok"])
         popen.assert_not_called()
 
+    def test_install_requires_checked_pin_and_rejects_duplicate(self):
+        release = dict(ok=True, update_available=True, has_deb=True, latest_version="1.2.7", sha256="a"*64)
+        with mock.patch("omni_mouse.ui.server.get_latest_release", return_value=release), \
+             mock.patch("omni_mouse.ui.server.installation_type", return_value="git_soft"), \
+             mock.patch("omni_mouse.ui.server.install_release") as install:
+            def request(body):
+                return self.request("POST", "/api/update/install", json.dumps(body).encode())[0]
+            body = {"version":"1.2.7"}
+            self.assertEqual(request(body), 403)
+            self.request("GET", "/api/update/check")
+            self.assertEqual(request({**body, "url":"other"}), 403)
+            self.assertEqual(request(body), 200)
+            self.assertEqual(request(body), 409)
+            install.assert_called_once_with("git_soft", "1.2.7", "a"*64, mock.ANY)
+
     def test_changed_release_requires_new_check(self):
         release = {"ok": True, "update_available": True, "has_deb": True, "latest_version": "1.2.8"}
         with mock.patch("omni_mouse.ui.server.get_latest_release", return_value=release), \

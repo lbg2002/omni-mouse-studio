@@ -37,6 +37,7 @@ cp -f "${PROJECT_ROOT}/omni-mouse-studio" \
       "${STAGE_DIR}/usr/lib/omni-mouse-studio/"
 chmod 0755 "${STAGE_DIR}/usr/lib/omni-mouse-studio/omni-mouse-"*
 
+install -m 0755 "${PROJECT_ROOT}/packaging/install-release" "${STAGE_DIR}/usr/lib/omni-mouse-studio/install-release"
 # 2. /usr/bin symlinks
 for cmd in omni-mouse-studio omni-mouse-daemon omni-mouse-tray omni-mouse-cli; do
     ln -sf "/usr/lib/omni-mouse-studio/${cmd}" "${STAGE_DIR}/usr/bin/${cmd}"
@@ -78,7 +79,7 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, pkexec
 Recommends: gir1.2-ayatanaappindicator3-0.1
 Replaces: delux-m618xsd-driver
 Conflicts: delux-m618xsd-driver

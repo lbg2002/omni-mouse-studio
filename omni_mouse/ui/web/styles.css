@@ -1738,3 +1738,5 @@ button:disabled { opacity: .58; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+
+#btn-install-update[hidden] { display: none; }

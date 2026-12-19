@@ -1,0 +1,23 @@
+#!/usr/bin/python3 -I
+"""Root-owned system-package helper. Only accept bytes for the current official release."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, "/usr/lib/omni-mouse-studio")
+from omni_mouse.install_update import save_verified, verified_release
+
+if __name__ == "__main__":
+    if os.geteuid() != 0 or len(sys.argv) != 3:
+        sys.exit(2)
+    version, digest = sys.argv[1:]
+    verified_release(version, digest)
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="omni-system-") as tmp:
+        package = Path(tmp) / "release.deb"
+        save_verified(sys.stdin.buffer, package, digest, version)
+        sys.exit(subprocess.call(
+            ["/usr/bin/apt-get", "--no-remove", "-y", "install", str(package)],
+            stdin=subprocess.DEVNULL, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive"},
+        ))

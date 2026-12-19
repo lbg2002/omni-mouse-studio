@@ -37,6 +37,7 @@ class OmniMouseStudioApp(Gtk.Application):
             return
 
         self.backend = StudioBackendState()
+        self.backend.restart_after_update = self._restart_after_update
         self.server, self.url = start_studio_server(self.backend)
         win = self._build_window()
         win.show_all()
@@ -104,11 +105,25 @@ class OmniMouseStudioApp(Gtk.Application):
         webview.load_uri(self.url)
 
         win.add(webview)
+        win.connect("delete-event", lambda *_: bool(self.server and self.server.updating.locked()))
         win.connect("destroy", self._on_destroy)
 
         self.window = win
         self.webview = webview
         return win
+
+    def _restart_after_update(self, kind: str) -> None:
+        launcher = (os.path.expanduser("~/git_soft/omni-mouse-studio/current/omni-mouse-studio")
+                    if kind == "git_soft" else "/usr/bin/omni-mouse-studio")
+
+        def restart():
+            try:
+                os.execv(sys.executable, [sys.executable, launcher])
+            except OSError:
+                self.quit()
+            return False
+
+        GLib.timeout_add(850, restart)
 
     def _on_destroy(self, *_args) -> None:
         srv = self.server

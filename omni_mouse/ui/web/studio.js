@@ -255,6 +255,8 @@
     const status = document.getElementById("about-update-status");
     btn.disabled = true;
     btn.textContent = "检查中...";
+    const install = document.getElementById("btn-install-update");
+    install.hidden = true;
     download.disabled = true;
     UPDATE_CHECK_RESULT = null;
     document.getElementById("about-upgrade-hint").hidden = true;
@@ -284,22 +286,18 @@
         document.getElementById("about-release-notes").hidden = false;
       }
       if (result.update_available && result.has_deb) {
-        const file = "./omni-mouse-studio_" + result.latest_version + "_all.deb";
-        let hint = "请在源码目录更新。安装系统软件包不会替换当前副本。";
-        let command = "";
-        if (installType === "deb") {
-          hint = "下载后，在下载目录运行以下命令。";
-          command = "sudo apt install " + file;
-        } else if (installType === "git_soft") {
-          hint = "下载后，在下载目录运行以下命令更新用户目录，随后重新打开控制中心。";
-          if (result.sha256) {
-            command = "bash ~/git_soft/omni-mouse-studio/upgrade.sh " + file + " " + result.sha256;
-          } else {
-            hint = "GitHub 未提供完整校验值，请查看发布记录中的 .sha256 文件。";
-          }
+        const supported = ["deb", "git_soft"].includes(installType);
+        install.hidden = !supported || !result.sha256;
+        install.disabled = false;
+        if (!install.hidden) {
+          status.textContent = "发现新版本 v" + result.latest_version;
+          install.textContent = "立即更新至 v" + result.latest_version;
         }
-        document.getElementById("about-upgrade-text").textContent = hint;
-        document.getElementById("about-install-command").textContent = command;
+        document.getElementById("about-upgrade-text").textContent = !supported
+          ? "当前为源码工作区，请手动更新。"
+          : !result.sha256 ? "未取得安装包校验值，已停用自动安装。"
+          : (installType === "deb" ? "系统将请求管理员授权。" : "将更新 git_soft 中的用户副本。") +
+            "更新将重启控制中心和鼠标服务，请先保存设置。";
         document.getElementById("about-upgrade-hint").hidden = false;
       }
     } catch (err) {
@@ -307,6 +305,43 @@
     } finally {
       btn.disabled = false;
       btn.textContent = "检查更新";
+    }
+  }
+
+  async function installUpdate() {
+    const release = UPDATE_CHECK_RESULT;
+    const install = document.getElementById("btn-install-update");
+    if (install.disabled || install.hidden || !release?.sha256) return;
+    const status = document.getElementById("about-update-status");
+    const buttons = document.querySelectorAll(".about-update-actions button");
+    buttons.forEach(button => { button.disabled = true; });
+    status.textContent = "正在核对发布版本…";
+    install.textContent = "正在更新…";
+    const shell = document.querySelector(".app-shell");
+    shell.inert = true;
+    let active = true;
+    let timer;
+    const report = async () => {
+      try {
+        const result = await apiGet("/api/update/progress");
+        if (active && result.message) status.textContent = result.message;
+      } catch (_) { /* The app may already be restarting. */ }
+      if (active) timer = setTimeout(report, 600);
+    };
+    timer = setTimeout(report, 400);
+    try {
+      const result = await apiPost("/api/update/install", {version: release.latest_version});
+      if (!result.ok) throw new Error(result.error || "更新未完成");
+      status.textContent = "已安装 v" + release.latest_version + "，正在重启控制中心…";
+      install.textContent = "安装完成";
+    } catch (err) {
+      status.textContent = "更新未完成 · " + err.message;
+      install.hidden = true;
+      buttons.forEach(button => { button.disabled = false; });
+      shell.inert = false;
+    } finally {
+      active = false;
+      clearTimeout(timer);
     }
   }
 
@@ -1477,6 +1512,7 @@
   // =========================================================================
   function bindGlobalUI() {
     document.getElementById("btn-check-updates").addEventListener("click", checkForUpdates);
+    document.getElementById("btn-install-update").addEventListener("click", installUpdate);
     document.getElementById("btn-download-update").addEventListener("click", () => openUpdateDestination("deb"));
     document.getElementById("btn-open-releases").addEventListener("click", () => openUpdateDestination("release"));
     document.querySelectorAll("#left-nav .nav-item").forEach((btn) => {
