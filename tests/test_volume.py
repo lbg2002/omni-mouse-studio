@@ -1,5 +1,6 @@
+import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from omni_mouse.config.profiles import ActionSpec
 from omni_mouse.daemon import linux_input as li
@@ -8,6 +9,9 @@ from omni_mouse.daemon.engine import SmartMouseDaemon, ActiveGestureState
 
 class VolumeTests(unittest.TestCase):
     def setUp(self):
+        desktop = patch.dict(os.environ, XDG_CURRENT_DESKTOP="KDE")
+        desktop.start()
+        self.addCleanup(desktop.stop)
         self.d = SmartMouseDaemon()
         self.d.virtual = Mock()
         self.spec = ActionSpec(kind="gesture_4way",
@@ -58,3 +62,45 @@ class VolumeTests(unittest.TestCase):
         run.assert_not_called()
         action, _, _ = self.d._action_queue.get_nowait()
         self.assertEqual((action.kind, action.step), ("fine_volume", 1))
+
+    @patch.dict(os.environ, XDG_CURRENT_DESKTOP="ubuntu:GNOME")
+    @patch("subprocess.run")
+    def test_gnome_one_precise_key_per_detent_no_wpctl(self, run):
+        self.roll(1)
+        self.roll(-2)
+        self.roll(3)
+        self.assertEqual(self.d.virtual.emit_key_combo.call_args_list,
+                         [call([42, 115])] + [call([42, 114])] * 2 + [call([42, 115])] * 3)
+        self.d.virtual.emit_mouse.assert_not_called()
+        run.assert_not_called()
+
+    @patch.dict(os.environ, XDG_CURRENT_DESKTOP="GNOME")
+    def test_gnome_reverse_mapping_and_plain_media_keys(self):
+        self.spec.wheel_up["media"] = "VOLUMEDOWN"
+        self.roll(1)
+        self.d._gesture.slot = "forward"
+        self.roll(-1)
+        self.spec.wheel_up["media"] = "MUTE"
+        self.roll(1)
+        self.assertEqual(self.d.virtual.emit_key_combo.call_args_list,
+                         [call([42, 114]), call([114]), call([113])])
+
+    @patch.dict(os.environ, XDG_CURRENT_DESKTOP="GNOME")
+    def test_gnome_shift_and_media_key_released(self):
+        self.d.virtual = li.VirtualInputPair()
+        self.d.virtual.kbd_fd = 42
+        with patch.object(self.d.virtual, "_write") as write, patch("time.sleep"):
+            self.roll(1)
+        self.assertEqual(write.call_args_list, [
+            call(42, [(li.EV_KEY, 42, 1), (li.EV_KEY, 115, 1), (li.EV_SYN, 0, 0)]),
+            call(42, [(li.EV_KEY, 115, 0), (li.EV_KEY, 42, 0), (li.EV_SYN, 0, 0)]),
+        ])
+
+    @patch.dict(os.environ, XDG_CURRENT_DESKTOP="")
+    @patch("gi.repository.Gio.bus_get_sync")
+    def test_user_service_without_desktop_env(self, get_bus):
+        get_bus.return_value.call_sync.return_value.unpack.return_value = (True,)
+        self.roll(-1)
+        self.roll(1)
+        get_bus.assert_called_once()
+        self.assertEqual(self.d.virtual.emit_key_combo.call_args_list, [call([42, 114]), call([42, 115])])

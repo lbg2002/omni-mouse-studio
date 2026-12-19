@@ -80,6 +80,26 @@ class ActiveGestureState:
     next_check: float = 0.0
 
 
+def _gnome_precise_volume() -> bool:
+    """GNOME MediaKeys handles Shift+XF86Audio{Raise,Lower}Volume with OSD."""
+    desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+    if "gnome" in desktops:
+        return True
+    # A user service may have started before the desktop exported its environment.
+    if any(desktops):
+        return False
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        return bus.call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "NameHasOwner", GLib.Variant("(s)", ("org.gnome.SettingsDaemon.MediaKeys",)),
+            GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, 80, None,
+        ).unpack()[0]
+    except Exception:
+        return False
+
+
 class SmartMouseDaemon:
     """Intercepts physical M618XSD mouse inputs and applies per-app smart actions & gestures."""
 
@@ -110,6 +130,8 @@ class SmartMouseDaemon:
         self._action_stop = threading.Event()
         self._action_error: OSError | None = None
         self._dropped_actions = 0
+        self._volume_probe_after = 0.0
+        self._use_precise_keys = False
         self._start_time = time.monotonic()
         self._input_batches = 0
 
@@ -414,7 +436,22 @@ class SmartMouseDaemon:
                 self._log(f"快捷键错误 ({spec.combo}): {exc}")
             return
         if spec.kind == "fine_volume":
-            # Only Back + wheel uses a fixed step. Never also emit a volume key.
+            # Let GNOME perform both the 2% adjustment and the native volume OSD.
+            # Do not combine this with wpctl: it would change volume twice.
+            if not spec.step:
+                return
+            now = time.monotonic()
+            if now >= self._volume_probe_after:
+                self._use_precise_keys = _gnome_precise_volume()
+                self._volume_probe_after = now + 5.0
+            if self._use_precise_keys:
+                shift = resolve_evdev_key("LEFTSHIFT")
+                key = resolve_evdev_key("VOLUMEUP" if spec.step > 0 else "VOLUMEDOWN")
+                for _ in range(min(abs(spec.step), 50)):
+                    if self._action_stop.is_set():
+                        break
+                    self.virtual.emit_key_combo([shift, key])
+                return
             amount = min(abs(spec.step) * 2, 100)
             sign = "+" if spec.step > 0 else "-"
             args = ["/usr/bin/wpctl", "set-volume"]
