@@ -1,0 +1,60 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from omni_mouse.config.profiles import ActionSpec
+from omni_mouse.daemon import linux_input as li
+from omni_mouse.daemon.engine import SmartMouseDaemon, ActiveGestureState
+
+
+class VolumeTests(unittest.TestCase):
+    def setUp(self):
+        self.d = SmartMouseDaemon()
+        self.d.virtual = Mock()
+        self.spec = ActionSpec(kind="gesture_4way",
+                               wheel_up={"kind": "media", "media": "VOLUMEUP"},
+                               wheel_down={"kind": "media", "media": "VOLUMEDOWN"})
+        self.d._gesture = ActiveGestureState("backward", li.BTN_SIDE, self.spec)
+
+    def roll(self, ticks):
+        self.d._process_batch([(li.EV_REL, li.REL_WHEEL_HI_RES, 120*ticks),
+                               (li.EV_REL, li.REL_WHEEL, ticks),
+                               (li.EV_SYN, li.SYN_REPORT, 0)])
+
+    @patch("subprocess.run")
+    def test_two_percent_per_detent(self, run):
+        for ticks, amount in ((1, "2%+"), (-1, "2%-"), (3, "6%+"), (-2, "4%-")):
+            self.roll(ticks)
+            run.assert_called_once()
+            args = run.call_args.args[0]
+            self.assertEqual(args[-2:], ["@DEFAULT_AUDIO_SINK@", amount])
+            self.assertEqual("--limit" in args, ticks > 0)
+            run.reset_mock()
+        self.d.virtual.emit_key_combo.assert_not_called()
+        self.d.virtual.emit_mouse.assert_not_called()
+
+    @patch("subprocess.run")
+    def test_respects_custom_mapping(self, run):
+        self.spec.wheel_up["media"] = "VOLUMEDOWN"
+        self.roll(1)
+        self.assertEqual(run.call_args.args[0][-1], "2%-")
+        self.spec.wheel_up["media"] = "MUTE"
+        self.roll(1)
+        self.d._gesture.slot = "forward"
+        self.roll(-1)
+        self.assertEqual(self.d.virtual.emit_key_combo.call_count, 2)
+        run.assert_called_once()
+
+    @patch("subprocess.run", side_effect=FileNotFoundError())
+    def test_audio_failure_keeps_mouse(self, run):
+        self.roll(1)
+        self.d.virtual.close.assert_not_called()
+        self.d.virtual.emit_key_combo.assert_not_called()
+        self.assertIsNone(self.d._action_error)
+
+    @patch("subprocess.run")
+    def test_runs_off_input_thread(self, run):
+        self.d._action_thread = Mock()
+        self.roll(1)
+        run.assert_not_called()
+        action, _, _ = self.d._action_queue.get_nowait()
+        self.assertEqual((action.kind, action.step), ("fine_volume", 1))

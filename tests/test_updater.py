@@ -35,7 +35,7 @@ class TestGitHubUpdateDiscovery(unittest.TestCase):
                 updater.parse_version(invalid)
 
     def test_version_file_used_in_source_or_deb(self):
-        self.assertEqual(updater.current_version(), "1.2.6")
+        self.assertEqual(updater.current_version(), (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip())
 
     def test_new_release_verified_and_downloadable(self):
         payload = json.dumps(mock_release()).encode()
@@ -128,7 +128,7 @@ class TestUpdateHTTPRoutes(unittest.TestCase):
         with mock.patch("omni_mouse.ui.server.get_latest_release", side_effect=AssertionError("unexpected network")):
             status, payload = self.request("GET", "/api/update/info")
         self.assertEqual(status, 200)
-        self.assertEqual(payload["current_version"], "1.2.6")
+        self.assertEqual(payload["current_version"], updater.current_version())
 
     def test_check_endpoint_delegates_to_release_checker(self):
         release = {"ok": True, "latest_version": "1.2.7"}

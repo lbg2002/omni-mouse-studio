@@ -360,7 +360,7 @@ class SmartMouseDaemon:
         # ordering. Every potentially blocking shortcut or macro is serialized
         # on one bounded worker instead of delaying physical pointer events.
         if self._action_thread is not None and spec.kind in (
-            "key_combo", "media", "zoom", "scroll", "command", "macro",
+            "key_combo", "media", "fine_volume", "zoom", "scroll", "command", "macro",
         ):
             try:
                 self._action_queue.put_nowait((spec, native_btn, source_label))
@@ -412,6 +412,23 @@ class SmartMouseDaemon:
                 self._log(f"{source_label} -> 快捷键 {spec.combo}")
             except (ValueError, KeyError) as exc:
                 self._log(f"快捷键错误 ({spec.combo}): {exc}")
+            return
+        if spec.kind == "fine_volume":
+            # Only Back + wheel uses a fixed step. Never also emit a volume key.
+            amount = min(abs(spec.step) * 2, 100)
+            sign = "+" if spec.step > 0 else "-"
+            args = ["/usr/bin/wpctl", "set-volume"]
+            if sign == "+":
+                args.extend(["--limit", "1.0"])
+            try:
+                subprocess.run(
+                    [*args, "@DEFAULT_AUDIO_SINK@", f"{amount}%{sign}"],
+                    check=True, timeout=1, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.SubprocessError):
+                # Audio failures must never tear down the virtual pointer.
+                self._log("音量调节失败，请检查 WirePlumber 和默认输出设备")
             return
         if spec.kind == "media" and spec.media:
             try:
@@ -566,8 +583,14 @@ class SmartMouseDaemon:
                             if sub_dict:
                                 self._gesture.triggered = True
                                 self._gesture.started_at = now  # Keep chord alive while actively scrolling
+                                action = ActionSpec.from_dict(sub_dict)
+                                if (self._gesture.slot == "backward" and action.kind == "media"
+                                        and action.media in ("VOLUMEUP", "VOLUMEDOWN")):
+                                    # REL_WHEEL may batch several detents. Ignore its paired HI_RES event.
+                                    steps = abs(value) if action.media == "VOLUMEUP" else -abs(value)
+                                    action = ActionSpec(kind="fine_volume", step=steps)
                                 self._execute_action(
-                                    ActionSpec.from_dict(sub_dict),
+                                    action,
                                     source_label=f"{self._gesture.slot}+滚轮{'上' if value > 0 else '下'}",
                                 )
                         continue

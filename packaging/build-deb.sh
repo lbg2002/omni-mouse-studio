@@ -80,7 +80,7 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, pkexec
-Recommends: gir1.2-ayatanaappindicator3-0.1
+Recommends: gir1.2-ayatanaappindicator3-0.1, wireplumber
 Replaces: delux-m618xsd-driver
 Conflicts: delux-m618xsd-driver
 Maintainer: dugubaoguo <dugubaoguo@gmail.com>

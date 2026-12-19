@@ -815,9 +815,11 @@
         ${GESTURE_DIRS.map((g) => {
           const subSpec = spec[g.key] || { kind: "passthrough" };
           const pid = findPresetIdForSpec(subSpec) || "passthrough";
+          const fineVolume = hostSlot === "backward" && g.key.startsWith("wheel_") &&
+            subSpec.kind === "media" && ["VOLUMEUP", "VOLUMEDOWN"].includes(subSpec.media);
           return `
             <div class="gesture-cell ${g.full ? "full-span" : ""}">
-              <span class="gesture-dir-tag"><code>${g.code}</code>${escapeHtml(g.label)}</span>
+              <span class="gesture-dir-tag"><code>${g.code}</code>${escapeHtml(g.label)}${fineVolume ? " · 每格 2%" : ""}</span>
               <select class="cyber-select inline-gest-sel" data-gsub="${g.key}">
                 ${buildPresetOptionsHtml(hostSlot, pid)}
               </select>
