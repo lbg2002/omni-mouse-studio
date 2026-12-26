@@ -80,7 +80,7 @@ def get_latest_release() -> dict[str, Any]:
         response["local_newer"] = release < parse_version(local)
         response["release_url"] = f"{RELEASES_HOME}/tag/{tag}"
         notes = metadata.get("body", "")
-        response["release_notes"] = str(notes)[:1200] if notes else ""
+        response["release_notes"] = notes.strip() if isinstance(notes, str) else ""
         expected_name = f"omni-mouse-studio_{version}_all.deb"
         expected_path = f"/{REPOSITORY}/releases/download/{tag}/{expected_name}"
         for asset in metadata.get("assets", []):

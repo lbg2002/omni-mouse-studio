@@ -242,7 +242,7 @@
       document.getElementById("about-install-type").textContent =
         ({deb: "Debian 软件包", git_soft: "用户目录 · git_soft"})[info.install_type] || "源码安装";
       installType = info.install_type;
-      document.getElementById("about-install-path").textContent = info.install_path || "—";
+
     } catch (err) {
       document.getElementById("about-current-version").textContent = "读取失败";
       document.getElementById("about-update-status").textContent = "无法读取版本信息：" + String(err);
@@ -251,67 +251,51 @@
 
   async function checkForUpdates() {
     const btn = document.getElementById("btn-check-updates");
-    const download = document.getElementById("btn-download-update");
     const status = document.getElementById("about-update-status");
-    btn.disabled = true;
-    btn.textContent = "检查中...";
     const install = document.getElementById("btn-install-update");
-    install.hidden = true;
-    download.disabled = true;
+    if (btn.disabled) return;
+    btn.disabled = true;
     UPDATE_CHECK_RESULT = null;
-    document.getElementById("about-upgrade-hint").hidden = true;
-    document.getElementById("about-latest-version").textContent = "—";
-    status.textContent = "正在连接 GitHub Releases...";
-    document.getElementById("about-release-notes").hidden = true;
-
+    status.textContent = "正在检查更新…";
     try {
       const result = await apiGet("/api/update/check");
       if (!result.ok) {
-        status.textContent = "检查失败：" + (result.error || "网络不可用");
+        status.textContent = result.error || "检查失败，请稍后重试。";
+        return;
+      }
+      document.getElementById("about-current-version").textContent = "v" + result.current_version;
+      document.getElementById("about-latest-version").textContent = "v" + result.latest_version;
+      if (!result.update_available) {
+        status.textContent = result.local_newer ? "当前版本高于最新稳定版。" : "已是最新版本。";
         return;
       }
       UPDATE_CHECK_RESULT = result;
-      document.getElementById("about-current-version").textContent = "v" + result.current_version;
-      document.getElementById("about-latest-version").textContent = "v" + result.latest_version;
-      if (result.update_available) {
-        status.textContent = result.has_deb
-          ? "发现新版本 v" + result.latest_version + "，可以下载 Debian 安装包。"
-          : "发现新版本 v" + result.latest_version + "，但尚未发布 .deb 安装包。";
-        download.disabled = !result.has_deb;
-      } else {
-        status.textContent = result.local_newer ? "当前版本高于最新稳定版，无需降级。" : "已是最新稳定版本，无需升级。";
-      }
-      if (result.release_notes) {
-        document.getElementById("about-release-notes-text").textContent = result.release_notes;
-        document.getElementById("about-release-notes").hidden = false;
-      }
-      if (result.update_available && result.has_deb) {
-        const supported = ["deb", "git_soft"].includes(installType);
-        install.hidden = !supported || !result.sha256;
-        install.disabled = false;
-        if (!install.hidden) {
-          status.textContent = "发现新版本 v" + result.latest_version;
-          install.textContent = "立即更新至 v" + result.latest_version;
-        }
-        document.getElementById("about-upgrade-text").textContent = !supported
-          ? "当前为源码工作区，请手动更新。"
-          : !result.sha256 ? "未取得安装包校验值，已停用自动安装。"
-          : (installType === "deb" ? "系统将请求管理员授权。" : "将更新 git_soft 中的用户副本。") +
-            "更新将重启控制中心和鼠标服务，请先保存设置。";
-        document.getElementById("about-upgrade-hint").hidden = false;
-      }
+      const supported = ["deb", "git_soft"].includes(installType);
+      install.hidden = !supported || !result.has_deb || !result.sha256;
+      install.textContent = "立即更新";
+      status.textContent = "可更新至 v" + result.latest_version;
+      document.getElementById("update-heading").textContent = "Omni Mouse Studio " + result.latest_version;
+      document.getElementById("about-release-notes-text").textContent =
+        result.release_notes?.trim() || "此版本未提供更新说明。";
+      document.getElementById("about-upgrade-text").textContent = !supported
+        ? "源码工作区不支持自动更新。"
+        : install.hidden ? "此版本暂无可验证的安装包。"
+        : (installType === "deb" ? "安装时需要系统授权。" : "") +
+          "更新将重启控制中心和鼠标服务，请先保存设置。";
+      document.getElementById("software-update").showModal();
     } catch (err) {
       status.textContent = "检查失败：" + String(err);
     } finally {
       btn.disabled = false;
-      btn.textContent = "检查更新";
     }
   }
 
   async function installUpdate() {
     const release = UPDATE_CHECK_RESULT;
     const install = document.getElementById("btn-install-update");
-    if (install.disabled || install.hidden || !release?.sha256) return;
+    const dialog = document.getElementById("software-update");
+    if (!dialog.open || install.disabled || install.hidden || !release?.sha256) return;
+    dialog.close();
     const status = document.getElementById("about-update-status");
     const buttons = document.querySelectorAll(".about-update-actions button");
     buttons.forEach(button => { button.disabled = true; });
@@ -342,30 +326,6 @@
     } finally {
       active = false;
       clearTimeout(timer);
-    }
-  }
-
-  async function openUpdateDestination(target) {
-    const status = document.getElementById("about-update-status");
-    const button = document.getElementById(
-      target === "deb" ? "btn-download-update" : "btn-open-releases"
-    );
-    if (target === "deb" && !(UPDATE_CHECK_RESULT && UPDATE_CHECK_RESULT.has_deb &&
-        UPDATE_CHECK_RESULT.update_available)) return;
-    button.disabled = true;
-    try {
-      const result = await apiPost("/api/update/open", { target, version: UPDATE_CHECK_RESULT?.latest_version });
-      if (!result.ok) {
-        status.textContent = "无法打开下载页面：" + (result.error || "未知错误");
-      } else {
-        showToast("已在系统浏览器打开 GitHub 下载页面");
-      }
-    } catch (err) {
-      status.textContent = "打开页面失败：" + String(err);
-    } finally {
-      button.disabled = target === "deb"
-        ? !(UPDATE_CHECK_RESULT && UPDATE_CHECK_RESULT.update_available && UPDATE_CHECK_RESULT.has_deb)
-        : false;
     }
   }
 
@@ -1515,8 +1475,9 @@
   function bindGlobalUI() {
     document.getElementById("btn-check-updates").addEventListener("click", checkForUpdates);
     document.getElementById("btn-install-update").addEventListener("click", installUpdate);
-    document.getElementById("btn-download-update").addEventListener("click", () => openUpdateDestination("deb"));
-    document.getElementById("btn-open-releases").addEventListener("click", () => openUpdateDestination("release"));
+    document.getElementById("btn-later").addEventListener("click", () =>
+      document.getElementById("software-update").close());
+
     document.querySelectorAll("#left-nav .nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchPane(btn.dataset.pane));
     });
